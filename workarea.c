@@ -19,6 +19,7 @@ enum workarea
 	commandbuf = AdjWork(clofstbuf, _Byte_ * 32 * 3, 32),
 	NextEntry = AdjWork(commandbuf, _LongWord_ * 8, MAX_POLYGONS)
 };
+typedef char WorkFitsBeforeDMA[(NextEntry<=trans_list)?1:-1];
 
 /*---- [5.Variable area ] -------------------------------------------------*/
 const void* MasterStack = (void*) (master_stack);

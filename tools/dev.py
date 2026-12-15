@@ -120,6 +120,24 @@ class Project:
         end = ends.pop()
         limit = number(cfg["work_area_limit"])
         require(end < limit, f"Linked program overlaps SGL work RAM: __bend={end:#x}, WORK_AREA={limit:#x}")
+        # The linker does not allocate SGL's working buffers. Read the
+        # actual big-endian pointer constants at their linked addresses.
+        program = artifacts["program"].read_bytes()
+        def address(symbol):
+            found = re.findall(rf"^\s*(0x[0-9a-fA-F]+)\s+{symbol}\b", text, re.M)
+            require(len(found) == 1, f"Cannot locate unique {symbol} in map")
+            return int(found[0], 16)
+        start = address("___Start")
+        def constant(symbol, size=4):
+            offset = address(symbol) - start
+            require(0 <= offset <= len(program)-size, f"{symbol} outside 0.bin")
+            return int.from_bytes(program[offset:offset+size], "big")
+        commands = constant("MaxPolygons", 2)
+        command_base, dma = constant("CommandBuf"), constant("TransList")
+        command_end = command_base + commands*32
+        require(limit == constant("SortList") < command_base < command_end <= dma < 0x06100000,
+                f"Invalid SGL layout: commands [{command_base:#x},{command_end:#x}), DMA={dma:#x}")
+        require(program in artifacts["iso"].read_bytes(), "ISO does not contain linked 0.bin")
         cue = artifacts["cue"]
         cue_text = cue.read_text(encoding="ascii")
         entries = re.findall(r'^\s*FILE\s+"([^"]+)"\s+(BINARY|WAVE)\s*$', cue_text, re.MULTILINE)
@@ -146,6 +164,8 @@ class Project:
                     frames = wav.getnframes()
                     require(len(wav.readframes(frames)) == frames * 4, f"Truncated WAV: {name}")
         return {"packed_assets": len(cfg["assets"]), "audio_tracks": len(cfg["tracks"]),
+                "sgl_commands": commands, "command_end": hex(command_end),
+                "dma_base": hex(dma), "dma_headroom_bytes": dma-command_end,
                 "vdp1_ranges": len(ranges), "program_end": hex(end), "work_area": hex(limit),
                 "ram_headroom_bytes": limit - end, "cue": str(cue)}
 

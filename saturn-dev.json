@@ -3,6 +3,7 @@
   "build_command": ["cmd.exe", "/d", "/c", "build.cmd"],
   "native_sources": ["battle.c", "tactics.c", "campaign.c", "tests/logbook.c", "tests/expedition_routes.c", "tests/match.c"],
   "artifacts": {
+    "program": "build/disc/0.bin",
     "cue": "build/game.cue",
     "iso": "build/game.iso",
     "coff": "build/game.coff",
@@ -49,6 +50,9 @@
     {"name": "sector hull textures and CLUTs", "start": "0x67600", "size": 2048},
     {"name": "immutable 3D lighting tables", "start": "0x67E00", "size": 512},
     {"name": "43 original weapon and impact cels with three CLUTs", "start": "0x76000", "size": 5600},
+    {"name": "weather sheet and five light CLUTs", "start": "0x68000", "size": 2208},
+    {"name": "fort and vehicle Gouraud lighting", "start": "0x688A0", "size": 320},
+    {"name": "relay column and expanding wave", "start": "0x775E0", "size": 1536},
     {"name": "basin props A", "start": "0x68A00", "size": 4128},
     {"name": "specialist chassis CLUTs", "start": "0x69A20", "size": 480},
     {"name": "Court enamel and Choir nacre", "start": "0x69C00", "size": 832},

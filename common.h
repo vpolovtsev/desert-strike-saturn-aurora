@@ -18,7 +18,9 @@ void load_sclib_4d_stub_from_cdrom(void);
 
 /*---- [2.This part must not be modified] ---------------------------------*/
 
-#define  MAX_VERTICES		2800 /* number of vertices that can be used */
+/* The game projects its own geometry and submits VDP1 commands directly.
+   Reserve a smaller SGL transform buffer so the whole list fits before DMA. */
+#define  MAX_VERTICES		1024
 #define  MAX_POLYGONS		1900 /* number of polygons that can be used */
 #define  MAX_EVENTS		1   /* number of events that can be used   */
 #define  MAX_WORKS		1   /* number of works that can be used    */
