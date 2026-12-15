@@ -11,6 +11,7 @@ typedef char SkyFits[(FIELD_LIGHT+40*8<=PROP_A && LOCK_WAVE+32*32/2<=AIR_INK &&
     AIR_BLOOM+512==FOUNDATION_CLUT)?1:-1];
 extern const Uint16 weatherArt[];
 static int skyAbs(int x) { return x<0?-x:x; }
+enum { SKY_CLEAR, SKY_DAWN, SKY_RAIN, SKY_DUSK, SKY_MOON, SKY_ECLIPSE };
 static void skyInstall(int b) {
     static const Uint16 colors[3][5]={
         {RGB(29,18,9),RGB(6,3,8),RGB(31,19,10),RGB(22,9,5),RGB(28,16,6)},
@@ -22,6 +23,19 @@ static void skyInstall(int b) {
     ink[0]=colors[b][0]; ink[1]=colors[b][1];
     ink[2]=RGB(31,22,6); ink[3]=RGB(5,31,24); ink[4]=RGB(31,7,4);
     for (int i=0;i<3;i++) ink[5+i]=colors[b][i+2];
+    static const Uint16 sky[6][4]={
+        {0,0,0,0},
+        {RGB(31,23,15),RGB(31,22,12),RGB(28,16,15),RGB(30,20,10)},
+        {RGB(17,22,29),RGB(15,21,28),RGB(16,23,28),RGB(15,24,24)},
+        {RGB(30,16,21),RGB(29,17,18),RGB(23,11,21),RGB(30,21,11)},
+        {RGB(15,22,28),RGB(10,19,29),RGB(14,12,26),RGB(10,24,24)},
+        {RGB(30,17,15),RGB(25,14,13),RGB(19,10,21),RGB(31,19,10)}
+    };
+    int light=FIELD_DATA[7];
+    if (light) {
+        ink[0]=sky[light][0];
+        for (int j=1;j<4;j++) ink[4+j]=sky[light][j];
+    }
     volatile Uint16 *out=(volatile Uint16 *)(SpriteVRAM+AIR_INK);
     for (int j=0;j<16;j++) {
         int n=j&3;
@@ -43,7 +57,9 @@ static void skyInstall(int b) {
         for (int k=0;k<4;k++) {
             int left=k==0 || k==3;
             int light=mode==0 ? n+(left?2:0) : left==(mode&1)?n+(n>>1):n/3;
-            int hue=mode==1 || mode==2 ? 0 : mode>2?1:b;
+            int fill=FIELD_DATA[7];
+            int hue=mode==1 || mode==2 ? 0 : mode>2?1:
+                    fill==SKY_MOON || fill==SKY_RAIN?1:fill==SKY_ECLIPSE?0:b;
             int base=mode?16:14;
             *out++=RGB(base+((light*tint[hue][0])>>3),
                        base+((light*tint[hue][1])>>3),
@@ -66,7 +82,7 @@ static void skyInstall(int b) {
     }
 }
 static Point fieldLamp;
-static int fieldStorm;
+static int fieldStorm,wakeCount[2],wakeBudget;
 static void fieldLighting(SPRITE *s,Point p,unsigned frame,int flash,int left) {
     int a=livingSin[((frame>>2)-((p.u+scrollX())>>3))&31];
     int table=((a+16)*7)>>5;
@@ -152,6 +168,50 @@ static void attachments(int ox,int oy,unsigned frame) {
                 skyLayer(AIR_WAKE,0,x-r,y+4-(r>>1),r*2,r,0,486);
             }
             break;
+        case 6: {
+            /* Two free-moving marsh lights on each drooping bough. */
+            int dx=livingScale(c,9)+(a>>2),dy=livingSin[((t>>2)+7)&31]>>1;
+            if (a>-4) landLine(x+dx,y+dy,1,0,RGB(22+a/2,30,13),484);
+            if (c>3) landLine(x-dx,y+6-dy,0,0,RGB(18,25,10),484);
+            break;
+        }
+        case 7: {
+            /* Fixed-point rotor foils. The oblique axle foreshortens X. */
+            for (int j=0;j<3;j++) {
+                int r=entry[4],b=(t>>1)+j*11;
+                int u=livingSin[b&31],v=livingSin[(b+8)&31];
+                int dx=livingScale(u,r-2),dy=livingScale(v,r);
+                Point root={x+(dx>>2),y+(dy>>2)};
+                Point end={x+dx,y+dy};
+                Point edge={end.u-(v>>3),end.v+(u>>3)};
+                Point base={root.u-livingScale(v,3),root.v+livingScale(u,3)};
+                quad(root,end,edge,base,RGB(13,6,6),485);
+                landLine(x,y,dx,dy,v>0?RGB(22,10,5):RGB(31,20,11),484);
+                landLine(base.u,base.v,edge.u-base.u,edge.v-base.v,RGB(26,12,6),484);
+            }
+            landLine(x-1,y,2,0,RGB(31,22,10),482);
+            break;
+        }
+        case 8: {
+            /* Silk is pinned along the top rail, free at the forked hem. */
+            int q=c>>3,d=(a>>2)+1,h=entry[4];
+            Point l={x,y},r={x+8,y+2},m={x+q,y+8},n={x+8+q,y+10};
+            Point b={x+d,y+h},e={x+8+d,y+h+2};
+            quad(l,r,n,m,RGB(18,5,10),485);
+            quad(m,n,e,b,RGB(13+(a>>3),3,9),485);
+            landLine(l.u,l.v,q,8,RGB(29,19,9),484);
+            landLine(m.u,m.v,d-q,h-8,RGB(25,13,7),484);
+            landLine(m.u+2,m.v-1,2,3,RGB(31,21,11),483);
+            landLine(m.u+4,m.v+2,2,-3,RGB(30,17,8),483);
+            landLine(b.u,b.v,8,2,RGB(26,16,8),484);
+            break;
+        }
+        case 9: {
+            int dx=livingScale(a,entry[4]),dy=c>>2;
+            landLine(x-dx,y-dy,2*dx,2*dy,RGB(30,21,11),484);
+            landLine(x+dx,y+dy,0,1,RGB(28,31,31),483);
+            break;
+        }
         }
     }
 }
@@ -174,16 +234,29 @@ static void weather(int b,unsigned frame) {
     int phase=(t>>4)&31, sun=livingSin[phase];
     int gust=livingSin[((t>>3)+fieldSite)&31];
     int storm=fieldStorm=stormMode();
+    int sky=FIELD_DATA[7];
+    int rain=sky==SKY_RAIN;
     int height=game.mission==-2 ? 160 : 166;
     if (storm) {
         Point site=activeRelay();
         fieldLamp=project(site.u,site.v,0);
     }
+    wakeCount[0]=wakeCount[1]=0;
+    wakeBudget=game.count[0]+game.count[1]>48?6:12;
     surfaceLight(t);
     /* Light falls from upper-left, leaving the silhouettes readable below
        every cloud. Transform only the landscape, never the UI or crests. */
     int shade=(sun>>1)-(storm?8:2);
-    if (!b) slColOffsetA(shade+2,shade-7,shade-8-(sun>>1));
+    if (rain) {
+        /* Distant sheet lightning is a slow, single bloom on the land.
+           Envelope rises over 18 steps and falls for another 36. */
+        int age=t&255, crest=age<18?age:age<54?(54-age)>>1:0;
+        slColOffsetA(shade-6+crest,shade-1+crest,shade+5+crest+(crest>>1));
+    } else if (sky==SKY_ECLIPSE) {
+        int penumbra=livingSin[((t>>3)+(ox>>6))&31];
+        slColOffsetA(shade+penumbra+6,shade-9+(penumbra>>1),shade-4);
+    } else if (sky==SKY_MOON) slColOffsetA(shade-11,shade-2,shade+7);
+    else if (!b) slColOffsetA(shade+2,shade-7,shade-8-(sun>>1));
     else if (b==1) slColOffsetA(shade-10,shade-8,shade);
     else slColOffsetA(shade-11,shade-7,shade-3);
     attachments(ox,oy,frame);
@@ -196,7 +269,7 @@ static void weather(int b,unsigned frame) {
         int size=137+livingSin[(u>>3)&31];
         skyLayer(SKY_SHEET,1,x,y,size,63,24,504);
     }
-    int strength=storm?3:2;
+    int strength=storm || rain?3:2;
     for (int i=0;i<strength;i++) {
         unsigned u=t+107*i;
         int a=livingSin[(u>>2)&31];
@@ -212,20 +285,31 @@ static void weather(int b,unsigned frame) {
     }
     /* Discrete local events. The last and first frame of each trajectory
        are transparent. Use an actual crest-safe group behind the vehicles. */
-    if (b==0) {
+    if (b==0 && !rain) {
         int age=t&255;
         if (age<112) {
             int fade=age<56?age:112-age;
             int w=fade<16?fade:16;
-            int x=61+(age<<1)+(gust>>1), y=132+(sun>>1)-age/3;
-            skyLayer(AIR_WAKE+(((t>>2)&1)*512),0,x-w,y-w*2,w*2,w*2,10,496);
+            int x=45+(age<<1)+(gust>>1), y=146+(sun>>1)-age/3;
+            int h=w*(storm?3:2);
+            skyLayer(AIR_WAKE,0,x-w,y-h,w*2,h,9+(gust>>2),496);
+            int rim=3*w;
+            skyLayer(AIR_BLOOM,0,x-rim/2,y-h-3,rim,w,4-(gust>>2),495);
+            for (int i=0;i<4 && w>=8;i++) {
+                int k=(t*3+i*9)&31;
+                int r=3+i*3;
+                int dx=livingScale(livingSin[k],r);
+                int dy=(livingSin[(k+8)&31]>>2)-i*(h>>2);
+                landLine(x+dx+2*i,y+dy,2,0,RGB(29,18,9),494);
+            }
         }
     } else if (b==2) {
         for (int i=0;i<4;i++) {
             int a=(t+19*i)&63;
             int x=((71+i*93-ox+32)&511)-32;
             int y=((44+i*71-oy+12)&255)-12;
-            if (a<33) {
+            if (a<33 && inChannel((Point){(y+oy-91)+((x+ox-200)>>1),
+                                          (y+oy-91)-((x+ox-200)>>1)})) {
                 int w=7+(a>>1);
                 skyLayer(AIR_WAKE,0,x-w,y-(w>>1),2*w,w,0,494);
             }
@@ -236,7 +320,24 @@ static void weather(int b,unsigned frame) {
         {RGB(20,10,6),RGB(31,22,11)}, {RGB(15,19,24),RGB(25,29,31)},
         {RGB(9,20,18),RGB(23,31,14)}
     };
-    int n=storm?45:24;
+    if (rain) {
+        /* Two depths of streaks with different angular velocity. All are
+           underneath gauges, fortifications and vehicles. */
+        int count=game.count[0]+game.count[1]>48 ? 31 : 58;
+        for (int i=0;i<count;i++) {
+            unsigned q=i*7753+i*i*37;
+            int far=i&1, speed=far?4:7, drift=far?1:2;
+            int x=((q-ox-t*drift+(gust>>2))&511)-8;
+            int y=(((q>>5)-oy+t*speed)&255)-12;
+            if (x<2 || x>320 || y<17 || y>191) continue;
+            landLine(x,y,-drift,speed,far?RGB(12,17,22):RGB(18,22,26),490);
+            if (!(i&7) && y>135) {
+                landLine(x-2,y+speed,2,-2,RGB(15,20,23),489);
+                landLine(x-2,y+speed,-2,-1,RGB(11,18,22),489);
+            }
+        }
+    }
+    int n=rain?10:storm?45:24;
     for (int i=0;i<n;i++) {
         unsigned q=i*7919+i*i*29;
         unsigned age=(t+q)&127;

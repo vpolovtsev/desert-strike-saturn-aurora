@@ -74,7 +74,7 @@ def cloud(b):
     r=(a/31)**2+(c/31)**2
     w=sat((1-r)*2.1)
     penumbra=w*sat(1-r+.33*broad+.14*detail)
-    return 1*(penumbra>.24)+(penumbra>.86)
+    return 1*(penumbra>.31)+(penumbra>.97)
 
 
 def whirl(b,k):
@@ -83,10 +83,14 @@ def whirl(b,k):
     r=np.hypot(dx,dy)
     a=np.arctan2(dy,dx)
     if b==0:
-        v=dx+4*np.sin(y*.29+k*3)
+        v=dx+3*np.sin(y*.29+k*3)
         f=sat(1-abs(v)/(17-y*.44))
         d=f*sat((y-1)*.22)*sat((31-y)*.22)
         d*=.51+.35*np.sin(y*.66+v*.19+3*k)**5+.21*np.sin(v*.8+k*.5)
+        if k:
+            # A ragged, conical sand cloud over the rotating column.
+            g=(dx/15)**2+((dy+3*np.sin(dx*.4))/11)**2
+            d=sat(1-g)*(.57+.25*np.sin(a*5+r*.88))
     elif b==1:
         glow=2*np.exp(-r*.51)
         d=glow+.49*np.exp(-np.abs(dx)*2-dy*dy/(115-k*72))+.37*np.exp(-np.abs(dy)*1.6-dx*dx/(35+81*k))

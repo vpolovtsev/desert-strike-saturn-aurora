@@ -20,6 +20,11 @@ for ratio in WEIGHTS:
         EFFECTS[0x4000 | ratio<<11 | index] = f'light-{index-0x284}-{ratio}'
 
 
+for ratio in WEIGHTS:
+    for index in range(0x290,0x298):
+        EFFECTS[0x4000 | ratio<<11 | index] = f'air-{index-0x290}-{ratio}'
+
+
 def section(raw, chip):
     pos=raw.index(chip+b'\0'); end=pos+36+struct.unpack_from('<I',raw,pos+32)[0]; pos+=36
     out={}
@@ -45,19 +50,41 @@ def channels(a):
     return np.stack([((a>>i)&31).astype(np.int16) for i in (0,5,10)],axis=-1)
 
 
+def field_plane(v2):
+    """Decode the actual NBG1 fetches, including H-scroll and palette bank.
+
+    The older discs use a direct-color 512 by 256 bitmap. Solstice shares
+    the same amount of VRAM between a 1024-wide plate and its palette.
+    Read the hardware table pointer, not an assumed camera projection.
+    """
+    regs,cram,vr=[np.frombuffer(v2[k],'<u2') for k in ('RawRegs','CRAM','VRAM')]
+    def reg(addr): return int(regs[addr//2])
+    sx,sy=reg(0x80)&1023,reg(0x84)&255
+    y,x=np.mgrid[:224,:320]
+    if reg(0x28)&0x3f00==0x1a00:
+        base=((reg(0xa4)&7)<<16 | reg(0xa6)) * 2
+        if reg(0x9a)&0x3f00!=0x200 or base not in (0x7c000,0x7c400):
+            raise ValueError('invalid field line-scroll parameters')
+        shifts=vr[base//2:base//2+448:2].astype(np.int16)[:,None]
+        ink=(reg(0x2c)>>8 & 7)*256
+        pixels=vr[:131072].byteswap().view('u1').reshape(256,1024)
+        return cram[ink+pixels[(y+sy)&255,(x+sx+shifts)&1023].astype(int)]
+    return vr[:131072].reshape(256,512)[(y+sy)&255,(x+sx)&511]
+
+
 def evaluate(run,label,near_frame=None):
     state,_,snap=label.partition(':'); snap=snap or state
     raw=gzip.decompress((run/(state+'.mc0')).read_bytes())
     v1,v2=section(raw,b'VDP1'),section(raw,b'VDP2')
     regs,cram,vr=[np.frombuffer(v2[k],'<u2') for k in ('RawRegs','CRAM','VRAM')]
-    reg=lambda addr:int(regs[addr//2]); sx,sy=reg(0x80)&511,reg(0x84)&255
+    reg=lambda addr:int(regs[addr//2]); sx,sy=reg(0x80)&1023,reg(0x84)&255
     weights={i:(31-((reg(0x100+(i&~1))>>(8*(i&1)))&31),1+((reg(0x100+(i&~1))>>(8*(i&1)))&31)) for i in WEIGHTS}
     if weights!=WEIGHTS or reg(0xe0)&0x3f!=0x20 or not reg(0xec)&64 or reg(0xf0)&0x707!=0x304:
         raise ValueError(f'{state}: expected type-0 mixed RGB/palette, sprite CC and PR0=4/PR1=3, got {reg(0xe0):04x}/{reg(0xec):04x}/{reg(0xf0):04x}, {weights}')
     im=cv2.imread(str(run/(snap+'.png')))
     if im is None: raise ValueError(f'no snapshot {snap}')
     seen=channels(rgb555(native(im))); y,x=np.mgrid[:224,:320]
-    plane=vr[:131072].reshape(256,512); ground=channels(plane[(y+sy)&255,(x+sx)&511]); fbset=np.frombuffer(v1['&FB[0][0]'],'<u2').reshape(2,256,512)[:,:224,:320]
+    ground=channels(field_plane(v2)); fbset=np.frombuffer(v1['&FB[0][0]'],'<u2').reshape(2,256,512)[:,:224,:320]
     # Grade acts on 8-bit color. Use 8-bit arithmetic before reducing scanout to 5 bits.
     offset=np.array([((reg(addr)+256)&511)-256 for addr in (0x114,0x116,0x118)]) if reg(0x110)&2 else np.zeros(3,dtype=int)
     ground=np.clip(ground*8+offset,0,255)

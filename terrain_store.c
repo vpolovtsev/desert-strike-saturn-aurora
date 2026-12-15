@@ -104,7 +104,7 @@ static int recordValid(int key) {
         return *(const Uint32 *)p==0x4f424a31 && p[4]==id/8 && p[5]==id%8 &&
                p[6]==campaignAtlas(id/8)[4*(id%8)+3];
     }
-    return *(const Uint32 *)p==0x534f4c31 && p[4]==key && p[5]<3 && p[6]<=96;
+    return *(const Uint32 *)p==0x534f4c31 && p[4]==key && p[5]<3 && p[6]<=96 && p[7]<6;
 }
 static int endRead(int complete) {
     if (stream) {

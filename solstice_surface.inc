@@ -8,6 +8,13 @@
 #define SUN_HEIGHT (FIELD_DATA+576)
 #define SUN_WATER ((const Uint16 *)(FIELD_DATA+1600))
 #define SUN_FOOT (FIELD_DATA+5696)
+#define SUN_TIDE (FIELD_DATA+6464)
+static int inChannel(Point p) {
+    int y=91+((p.u+p.v)>>1);
+    int x=(200+p.u-p.v+(y>>1))&1023;
+    int index=((y>>2)&63)*16+(x>>6);
+    return SUN_TIDE[index]&(128>>((x>>3)&7));
+}
 static int reliefHeight(int x,int y) {
     x+=y>>1;
     int ix=(x>>4)&63,nx=(ix+1)&63,iy=(y>>4)&15,fx=x&15,fy=y&15;

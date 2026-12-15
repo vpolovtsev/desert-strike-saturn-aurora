@@ -15,7 +15,7 @@ import numpy as np
 
 from atlas_proof import run_dir
 from formation_proof import chassis_colors, read_commands, texture
-from planetfall_optics import channels, section
+from planetfall_optics import channels, section, field_plane
 from terrain_proof import native, rgb555
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,8 +101,7 @@ def inspect(run, label, rows, words):
     require(int(cram[0x281]) & 0x7fff == (1 | 2 << 5 | 4 << 10), label + ': ink CRAM differs')
     vr = np.frombuffer(v2['VRAM'], '<u2')
     yy, xx = np.mgrid[:224, :320]
-    ground = vr[:131072].reshape(256, 512)[(yy + (reg(0x84) & 255)) & 255,
-                                                   (xx + (reg(0x80) & 511)) & 511]
+    ground = field_plane(v2)
     hud = vr[131072:262144].reshape(256, 512)[:224, :320]
     bg = channels(ground) * 8
     if reg(0x110) & 2:

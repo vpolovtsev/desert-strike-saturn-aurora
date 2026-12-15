@@ -30,6 +30,12 @@ SKY = ('Mesa', 'Vault', 'Fen')
 PADS = np.array([int(i) for i in re.findall(r'\d+', (ROOT/'garrison_pads.inc').read_text().split('= {')[1])]).reshape(27,2,3)
 
 
+# Day, sunrise, rain, dusk, moonlight, eclipse. The campaign has an
+# authored time of day, independent of the fleet occupying its shores.
+SKYLIGHT=(1,2,0,3,4,1,2,5, 0,1,3,1,4,2,0,5, 0,2,4,1,3,4,2,5,
+          4,1,3,2,4,3,1,2,0, 0,0,0)
+
+
 def biome(site):
     if site < 24:
         return (site//8 + (0,1,2,2,0,1,2,0)[site%8])%3
@@ -206,6 +212,7 @@ class Site:
         self.site=site
         self.rng=np.random.default_rng(19870407+site*7757)
         self.b=biome(site)
+        self.sky=SKYLIGHT[site]
         self.exp=24<=site<33
         self.end,self.width=(1080,80) if self.exp else (600,176)
         self.u,self.v,self.edge=coords(self.exp)
@@ -254,17 +261,26 @@ def mesa(s):
     rim=sat((split+1.2*rock-boulder*2.4)*.8)
     raised=butte*rim
     s.depth=(edge>9)*sat((edge-8)/23)
-    s.elev=s.z - slope*12 - cut*(23+4*wind) + slope*2.4*strata
-    s.elev+=raised*(24+24*veinid)+slope*rim*5
+    # Flat bedding alternates with two hard breaks of slope. Leave
+    # the floodplain visible between broad headlands instead of noise.
+    step=smooth((edge-4)*.85)
+    cap=smooth((edge-16)*.7)
+    s.elev=s.z-step*5-slope*3-cut*(17+3*wind)-cap*16+slope*1.45*strata
+    s.elev+=raised*(30+27*veinid)+slope*rim*5
     s.elev+=smooth((edge+4)/5)*np.rint(1.4*rock+1.5*chip)
     # Eolian ribs crossing long tongues of ochre blow-sand.
     fan=noise(rng,62,.52,(12*wind+4*fine,6*marl))
     sandstone=sat(.33+.42*wind+.25*rock+.08*marl)
-    paint=mix((124,64,56),(193,106,61),sandstone)
+    paint=mix((128,64,52),(203,119,62),sandstone)
     dune=smooth((fan+.19*marl-.08)*2.3)
     striae=np.sin((Y/8*TAU+X/51*TAU+2.2*marl+wind*2))
     under=smooth((marl+grain*.18-.38)*5)
-    layer(paint,(213,140,82),dune*.72)
+    # A lee-side shadow and a pale marching crest on the long dunes.
+    layer(paint,(226,153,82),dune*.78)
+    crest=np.sin((v*.21+wind*2+u*.043+rock*.6))
+    ripple=smooth((crest-.6)*2.5)
+    layer(paint,(114,61,45),ripple*dune*.23)
+    layer(paint,(248,192,113),sample(ripple,0,2)*dune*.19)
     layer(paint,(100,55,60),under*(1-dune)*.42)
     ferric=np.abs(rock+.4*marl)
     layer(paint,(91,43,44),stroke(ferric-.27,.025)*.21)
@@ -290,7 +306,9 @@ def mesa(s):
     layer(paint,(65,69,84),slope*sat((-s.elev-14)/18)*.88)
     water=(s.elev<-28)&(edge>22)
     shore=(s.elev<-25)&(edge>22)
-    layer(paint,(48,110,117),shore*.81)
+    reflection=noise(np.random.default_rng(371+s.site),15,.19)
+    pool=mix((23,51,79),(51,135,142),sat(.51+.28*wind+.37*reflection))
+    layer(paint,pool,shore*.97)
     s.elev=np.where(water,-28,s.elev)
     paint+=light(sig,(1,.88,.68))
     # Survey road bends around wind breaks. Two inset wheel ruts and ties.
@@ -303,10 +321,11 @@ def mesa(s):
     layer(paint,(69,46,53),(d<7)*broken*(u%7<2)*.21)
     s.rgb=paint
     chisel(s)
-    # 24 timed specular flecks on the hidden waterways.
+    # Timed specular flecks on the hidden waterways.
     c=Y+np.rint(noise(rng,7)*1.3)
     wave=(c+np.floor(X*.044+wind*2)).astype(int)%16
-    s.motion[water]=192+wave[water]
+    sparkle=water&(reflection>.03)&(fine<.49)
+    s.motion[sparkle]=192+wave[sparkle]
     for t in range(32):
         for i in range(16):
             amp=.5+.5*np.cos((i/16+t/32)*TAU)
@@ -318,7 +337,19 @@ def mesa(s):
         for i in range(16):
             amp=np.maximum(0,np.cos((i/16-t/32)*TAU))**14
             s.tracks[t,16+i]=mix((170,111,70),(255,203,112),amp)
-    solar(s, (70,49,66),(215,128,76),6)
+    solar(s,(60,46,74),(227,142,85),5)
+    # Soft ribbons run obliquely along individual windward sand crests.
+    # A second, cool phase advances down the survey road like a cable.
+    exposed=(dune>.68)&(crest>.85)&(marl>.07)&(s.edge<-4)&(s.da>3)
+    exposed&=(ripple>sample(ripple,0,1))&(fine>-.65)
+    along=((u-v*.5)*.21+wind*2+chip).astype(int)%16
+    s.motion[exposed]=224+along[exposed]
+    reflector=(road>.33)&(u%43<1.5)&(fine>.05)
+    s.motion[reflector]=240+(u[reflector]/13).astype(int)%16
+    for t in range(32):
+        w=.5+.5*np.cos(TAU*(np.arange(16)/16-t/32))
+        s.tracks[t,32:48]=mix((185,118,65),(235,175,89),w[:,None]**3)
+        s.tracks[t,48:64]=mix((107,71,56),(255,202,109),w[:,None]**7)
 
 
 def solar(s,shade,sun,amplitude):
@@ -375,7 +406,22 @@ def vault(s):
     under=-46+frost*1.5
     s.elev=mix(under,z,deck)
     s.elev+=arch*np.clip(edge-5,0,6)*.8+stroke(cornice,1.5)
-    gap=mix((16,14,48),(38,49,104),sat(.45+frost*.32+marble*.15))
+    gap=mix((13,14,49),(58,56,123),sat(.45+frost*.34+marble*.17))
+    # Fleets of smaller residential towers sit well below the main deck.
+    # Project pairs of vertical windows and an illuminated roof per block.
+    row=Y//26
+    course=X-(Y>>1)+row*13
+    col=course//19
+    local=course%19
+    floor=Y%26-9+np.floor(5*np.sin(row*.794+col*4.541))
+    roof=np.abs(local-8)*.42
+    towers=(local<16)&(floor>-roof)
+    layer(gap,(18,19,54),towers*.77)
+    layer(gap,(67,75,137),towers*(local<8)*.47)
+    layer(gap,(100,107,161),towers*(floor<=roof)*.56)
+    windows=towers&(floor>roof+1)&(floor%5<2)&(local%4<2)&(local>1)
+    layer(gap,(230,161,93),windows*.46)
+    layer(gap,(50,115,162),sat(1-abs(floor)*.036)*.21)
     day=.5+.21*frost+.15*tile+.11*marble
     tileink=mix((40,44,90),(108,134,176),sat(day))
     seal=sat(np.abs(marble+frost*.28)-.8)
@@ -386,6 +432,24 @@ def vault(s):
     layer(tileink,(17,29,63),bevel*.63)
     layer(tileink,(148,171,198),((line<=2)&(line>=1)&(up<0))*.56)
     layer(tileink,(99,145,197),smooth((5-line)/5)*.17)
+    # Crystal wells reveal the lower city through the polished pavement.
+    # The far side is recessed and illuminated by the nearest wall lamp.
+    height=29 if s.exp else 24
+    ua,ub=a%32,b%height
+    t=((np.floor(a/32)*3+np.floor(b/height)*5+s.site*7)%13)
+    aperture=(t<2.5)&(line>3)&(edge<-8)&(radius>68)&(s.da>3)
+    pane=gap.copy()
+    layer(pane,(19,23,66),smooth((11-np.minimum(ua,ub))*.2)*.91)
+    filaments=(np.abs(ua-12)<1)|(np.abs(ub-9)<1)
+    layer(pane,(40,149,190),filaments*.47)
+    layer(pane,(122,194,227),stroke(np.abs((ua-ub*.3)%9)-5,.63)*.21)
+    layer(pane,(206,171,111),((line<5)&(up<0))*.56)
+    layer(pane,(123,156,183),stroke(line-3.5,.68)*.69)
+    layer(tileink,pane,aperture*.84)
+    # A discrete key in the corners of a second horizontal tier of slabs.
+    keel=(abs(ua-5)+abs(ub-5))
+    filigree=np.minimum(abs(32-ua-4)+abs(ub-4),keel)
+    layer(tileink,(190,155,98),((filigree<2.4)&(t>7))*.61)
     # A run of midnight enamel insets with gilt key and lock clasps.
     band=np.abs(b)
     edge0=np.abs(band-(s.hi-s.lo+1)*.5)
@@ -403,8 +467,10 @@ def vault(s):
     wheel=1-sat((mark-.97)*7)
     stone=mix((46,43,89),(75,104,147),sat(.52+marble*.15+.34*frost))
     layer(tileink,stone,wheel*.88)
-    spread=np.abs(np.sin(12*angle))
-    prong=np.abs(np.sin(6*angle))
+    # A different chapter, a different mechanical calendar.
+    teeth=(6,8,5,7,4,9)[s.sky]
+    spread=np.abs(np.sin(2*teeth*angle))
+    prong=np.abs(np.sin(teeth*angle))
     shank=mark+.18*prong
     fingers=stroke((shank-.9)*span,.88)*sat((mark-.42)*10)
     leaf=stroke((mark-.78)*span+spread*12,1.4)
@@ -417,7 +483,7 @@ def vault(s):
     layer(tileink,(80,151,192),lens*.63)
     # Vermilion and blue glass pools travel across individual tiles.
     glass=((np.cos((u*.076+v*.028)*2)+np.sin((u*.037-v*.085)*2))*.5)
-    shaft=smooth((np.sin(X*TAU/128+Y*TAU/256*2)+.05)*1.14)
+    shaft=smooth((np.sin(X*TAU/128+Y*TAU/256*2+s.site*1.16)+.05)*1.14)
     layer(tileink,np.where((glass>0)[...,None],(188,111,179),(62,176,221)),
           shaft*(np.abs(glass)*.3+.08))
     s.rgb=mix(gap,tileink,deck)
@@ -427,8 +493,9 @@ def vault(s):
     belt=(((edge0<1.5)|((np.abs(np.abs(a)-98)<1.5)&(edge0<23)))&(s.da<=1))
     trace=((np.abs(a-9*np.sin(b*.08))%25<1.2)&(s.da<-3))&(mark>.95)
     lens=(wheel>.75)&(stroke((mark-.825)*span,.84)>.5)&(spread>.3)
-    for i,mask in enumerate((belt,trace,lens,(deck<.5)&(weather>.91))):
-        fc=np.floor((u*.068+v*.093) if i<2 else angle*16/TAU if i==2 else weather*73+X/23)
+    lamps=((deck<.5)&(windows|(weather>.89))) | (aperture&filaments&(weather>.3))
+    for i,mask in enumerate((belt,trace,lens,lamps)):
+        fc=np.floor((u*.068+v*.093) if i<2 else angle*16/TAU if i==2 else (X-(Y>>1))*.09+Y*.16)
         s.motion[mask]=192+i*16+(fc[mask].astype('i')%16)
         for t in range(32):
             w=.5+.5*np.cos(TAU*(np.arange(16)/16-t/32))
@@ -437,64 +504,99 @@ def vault(s):
 
 
 def fen(s):
+    """Blackwater. Reed terraces follow a winding tidal channel. Reflected
+    skylight has broad blue bands, small moving chips and a separate tide
+    crest. The violet sunken strip stays registered to the gameplay rule.
+    """
     u,v=s.u,s.v
     rng=s.rng
     shallow=smooth((4-s.da)*.18)
-    cloud=vein(rng,71,.74)
-    channel=vein(rng,43,.4)
-    algae=vein(rng,16)
+    cloud=vein(rng,71,.8)
+    channel=vein(rng,43,.47)
+    algae=vein(rng,18)
     reed=noise(rng,5,.6)
     silt=noise(rng,3.6,.78)
-    hummock,runoff,shoal=facet(rng,24,.13)
-    ball,ditch,bud=facet(rng,8)
+    hummock,runoff,shoal=facet(rng,25,.13)
+    ball,ditch,bud=facet(rng,9)
     edge=s.edge+channel*5+algae*.87
-    gut=sat(.05+np.abs(v-.5*s.width)/s.width+.4*algae)
-    shore=smooth((edge+5)/14)
-    # Half-drowned agate islands and the reflective cuts between them.
-    level=cloud*.44+channel*.45+algae*.29+shoal*.53-.47*shallow
-    level+=.32*sat((runoff-.25)*.8)-.38*hummock+.1*reed-.86*shore
-    pad=level>.10
-    land=smooth((level-.015)*6)
-    shelf=shore*land*(5+shoal*13)
-    s.elev=s.z+shelf*.58-(1-land)*shore*6
-    paint=mix((25,36,65),(53,92,118),sat(.59+.36*channel+.27*cloud+.13*algae+.07*shoal))
-    shoalink=mix((53,38,88),(96,95,137),sat(.44+.32*algae+.31*reed+.21*cloud))
-    layer(paint,shoalink,shallow*.81)
-    # Broader tranquil pools hold the lane clear.
-    d=np.abs(v-.5*s.width-11*np.sin(u*.025+s.site))
-    moss=mix((26,61,77),(86,155,110),sat(.56+.21*cloud+.18*shoal+.24*algae+reed*.054))
-    layer(moss,(94,112,115),shallow*.55)
-    layer(moss,(32,76,81),sat((1.15-ditch)*.64)*gut)
-    layer(moss,(154,181,84),sat((reed*bud-.26)*2.8)*gut*.56)
-    layer(moss,(53,40,77),sat((hummock-.65)*4+cloud*.76)*.36)
-    layer(paint,moss,land)
-    layer(paint,(128,181,146),stroke(level-.15,.02)*.24)
-    layer(paint,(30,49,78),sat(1-(np.abs(level-.03)*13))*.6)
-    # Shells and aquatic leaves rest along the shadow edge, never on a grid.
-    strand=(u-8*np.sin(v*.08)+3*cloud)
-    shell=stroke(ball-.38,.02)*sat((algae-.02)*1.8)*sat((d-25)/15)
-    layer(paint,(64,130,111),shell*.48)
-    paint+=light(silt*3.5+reed*2,(.71,1,.92))
-    layer(paint,(117,63,122),shallow*.24)
-    layer(paint,(107,159,154),s.bonus*(stroke((strand%30)-15,.98)*.22))
+    gut=sat(.15+abs(v-.5*s.width)/s.width+.4*algae)
+    shore=smooth((edge+4)/15)
+    # Two cuts. The principal stream meanders across the playable route.
+    # Off-axis inlets connect it to the open water below the shelf.
+    phase=s.site*1.91
+    uv=u*.031+phase
+    flow=v-s.width*(.45+.135*np.sin(uv)+.102*np.sin(uv*.6+1.3))
+    veinlet=np.abs(u-43*np.sin(v*.035+phase)+41*cloud-15*channel+s.site*8)
+    inlet=abs((veinlet+61)%190-95)-13
+    tongue=abs(flow)-(10 if s.exp else 20)-6*channel
+    margin=np.minimum.reduce([tongue,inlet,-edge+.8])
+    level=np.minimum(margin,14+14*cloud+9*channel+12*shoal-11*hummock)
+    level+=4.3*algae+1.2*reed+.44*silt+3*(shoal-.5)-shallow*8
+    if not s.exp:
+        # The fort columns, neutral transponder and two movable Stormfront
+        # locks always stand on terra firma, even during the highest tide.
+        pads=[(a,b,23) for a,b,_ in fort_sites(s.site)]+[(300,112,22)]
+        if s.site>=33:
+            pads+=[(300,32,18),(300,144,18)]
+        for a,b,size in pads:
+            t=size-np.hypot(u-a,v-b)+2.1*algae+1.4*reed
+            level=np.maximum(level,t+1)
+        # Tidal mud under deployment bays. The main stream still cuts the
+        # centre, but the field starts with a calmer shelf under the grid.
+        bay=np.minimum(u,s.end-u)
+        shelf=np.minimum(bay-63,153-bay)
+        level=np.maximum(level,np.minimum(shelf,11)-8+7*channel+4*algae-4*shallow)
+    land=smooth((level+.6)*.62)
+    water=level<=0
+    s.tidal=water
+    lift=smooth((level+2)*.37)
+    s.elev=s.z+(lift-1)*(1.15+4*shore)+land*shore*(6+shoal*10)
+    # The reflection is horizontal in screen pixels, independent of the
+    # azimuth of the isometric banks. A second ripple breaks the long bands.
+    wave=vein(rng,21,.137)
+    shiver=noise(rng,12,.15)
+    ripple=wave+.38*shiver
+    grotto=sat((-level)*.088)
+    pale=sat(.48+.33*cloud+.24*channel+.26*ripple+.08*shoal)
+    depth=mix((17,31,71),(58,97,156),pale)
+    azur=mix((24,70,107),(46,160,161),sat(pale+.13*algae))
+    paint=mix(azur,depth,smooth(grotto))
+    layer(paint,(7,36,67),sat((-cloud+.5*wave-.48)*.71))
+    layer(paint,(98,70,145),shallow*.56)
+    layer(paint,(154,134,191),sat((wave+.34*shiver-.6)*1.75)*shallow*.38)
+    # A thin waterline and a darker vertical step under the sunlit lip.
+    layer(paint,(26,41,78),sat(1-abs(level+.4)*.35)*.73)
+    meadow=mix((18,70,77),(72,148,116),sat(.5+.2*cloud+.23*shoal+.28*algae+.13*reed))
+    layer(meadow,(76,115,135),shallow*.58)
+    layer(meadow,(15,54,65),sat((1.2-ditch)*.77)*gut)
+    layer(meadow,(133,174,104),sat((reed*bud-.22)*2.8)*gut*.56)
+    layer(meadow,(67,41,90),sat((hummock-.69)*5+cloud*.69)*.39)
+    layer(meadow,(119,181,131),sat(1-abs(level-2.5)*.55)*.44)
+    layer(meadow,(22,51,67),sat(1-abs(level-1.2)*.72)*.72)
+    layer(paint,meadow,land)
+    # Suspended kelp, nacre and lateral reflections on the quiet stretches.
+    shell=sat(1-abs(ball-.34)*14)*sat((algae-.1)*1.52)*sat((abs(flow)-22)/15)
+    layer(paint,(69,152,141),shell*.46)
+    paint+=light(silt*2+reed,(.71,1,.92))
+    strand=u-8*np.sin(v*.08)+3*cloud
+    layer(paint,(123,160,184),s.bonus*stroke((strand%30)-15,.87)*.24)
     s.rgb=paint
     chisel(s)
-    solar(s,(29,26,65),(90,199,131),5.2)
-    # Phase is anchored to the water, so ripples stay registered in a pan.
-    wave=vein(rng,17,.17)
-    ridge=wave+np.sin((Y*.136+X*.01)*7)*.17
-    streak=(np.abs(ridge)<.39)&(silt>-.42)
-    lightband=((Y*.9+cloud*7+X*.025+wave*1.7).astype(int))%16
-    foam=stroke(level-.019,.02)>.36
-    aqua=(~pad)&streak
-    bud=(land>.54)&(reed>.5)&(silt>.53)&(cloud>.15)
-    for i,mask in enumerate((aqua&(s.da>1),aqua&(s.da<=1),foam,bud)):
-        offset=(lightband if i<2 else (Y//4+X//9+np.rint(4*cloud)).astype(int)%16)
+    solar(s,(25,23,66),(86,179,169),3.8)
+    # Four independent live tracks. The sine travels across each pool
+    # and follows the shore. A few floating seeds brighten asynchronously.
+    band=(Y*.74+cloud*5+X*.032+ripple*1.7).astype(int)%16
+    crest=water&(level>-2.7)&(wave<.31)
+    glitter=(wave+.38*shiver>.26)&(shiver<.84)&(silt>-.66)
+    glint=water&glitter&(level<-3.8)
+    pink=(land>.72)&(reed>.75)&(silt>.6)&(cloud>.31)&(algae>.12)
+    for i,mask in enumerate((glint&(s.da>1),glint&(s.da<=1),crest,pink)):
+        offset=band if i<2 else (Y//3+X//8+np.rint(4*cloud)).astype(int)%16
         s.motion[mask]=192+i*16+offset[mask]
         for t in range(32):
             w=.5+.5*np.cos(TAU*(np.arange(16)/16-t/32))
-            s.tracks[t,i*16:i*16+16]=mix(((26,57,80),(57,45,90),(41,82,96),(78,103,93))[i],
-                ((80,156,158),(125,120,177),(96,191,167),(243,151,163))[i],w[:,None]**5)
+            s.tracks[t,i*16:i*16+16]=mix(((30,66,111),(66,65,116),(28,92,120),(70,97,99))[i],
+                ((94,183,205),(152,138,202),(112,218,190),(241,126,167))[i],w[:,None]**(4 if i==2 else 6))
 
 
 def raster(s):
@@ -528,16 +630,20 @@ def raster(s):
     lean=sample(wall,2,0)-sample(wall,-2,0)
     if s.b==0:
         frost=noise(s.rng,19,.53)
-        band=np.floor(wall+frost*1.25+np.sin(q*.14)*1.9+.5*lines)
+        # Bedding is at a constant world elevation. Local wall length
+        # must not define sediment height or every crack becomes a tower.
         h=iy-above
-        edge=sat(.5+lean*.17)
-        lith=np.cos(band*1.71)+.6*np.cos(band*.58)
-        strike=np.minimum(wall/14,1)
-        face=mix((130,58,47),(66,39,56),strike)
-        face+=light(lith*7+lines*5+speck*2+edge*15,(1,.71,.48))
-        face+=light((((q+np.floor(frost))%11)<2)*-12,(1,.62,.58))
-        layer(face,(205,111,63),sat(1.3-wall*.6)*.73)
-        layer(face,(62,63,89),sat((-h+wall)/37)*.44)
+        alt=h-wall
+        band=np.floor(alt*.73+frost*1.45+np.sin(q*.05)*2+.29*lines)
+        fold=sample(s.elev,4,0)[ij]-sample(s.elev,-4,0)[ij]
+        key=sat(.53+fold*.087+.037*lean)
+        lith=np.sin(band*.95)*.6+np.cos(band*.46)*.4
+        face=mix((78,39,54),(177,78,44),key)
+        face+=light(lith*20+lines*4+speck*2,(1,.71,.43))
+        layer(face,(237,159,84),((band%11)==2)*(.17+.29*key))
+        layer(face,(237,143,75),sat(1.3-wall*.6)*(.48+.38*key))
+        layer(face,(48,48,86),sat((1-alt)/29)*.6)
+        layer(face,(88,128,145),sat((-alt-22)/15)*.51)
     elif s.b==1:
         ribs=1-np.abs(np.sin(q*TAU/16))
         foot=sat(1-(wall/48))
@@ -554,7 +660,13 @@ def raster(s):
     drop=s.elev[ij]-sample(s.elev,0,1)[ij]
     layer(rgb,face,(wall>0)*smooth((drop-.48)/1.8))
     s.rgb=np.clip(rgb,0,255)
+    if s.b==1:
+        # Windows descend the wall in the direction of the terraces.
+        lamp=(wall>10)&(q%18<2)&(wall%13<5)
+        motion[lamp]=240+((wall[lamp]//3+q[lamp]//8)%16)
     s.motion=motion
+    if s.b==2:
+        s.reflections=s.tidal[ij]&(wall<2)
 
 
 def rgb15(a):
@@ -587,8 +699,37 @@ def quantize(rgb,count):
     return rgb15(table),assign[inv.reshape(h.shape)].astype('u1')
 
 
+def daylight(rgb,sky):
+    # Cool shadow/highlight split; keep cyan and vermilion identification
+    # marks reserved for actors. The same transform grades live CRAM keys.
+    if not sky: return rgb
+    r,g,b=np.moveaxis(rgb,-1,0)
+    y=r*.28+g*.58+b*.14
+    middle=smooth((y-35)/134)
+    if sky==1:
+        low,high,exposure=(10,1,17),(20,9,-5),.97
+    elif sky==2:
+        low,high,exposure=(-9,3,16),(-3,24,26),.87
+    elif sky==3:
+        low,high,exposure=(14,-4,26),(33,1,6),.90
+    elif sky==4:
+        low,high,exposure=(-4,5,30),(3,14,44),.70
+    else:
+        low,high,exposure=(13,-4,20),(59,13,-9),.77
+    ink=rgb*exposure+mix(low,high,middle)
+    if sky==4:
+        # Desaturate warm sand under cold reflected moonlight. Shadows
+        # remain distinct from the opaque black under the unit cels.
+        ink=mix(ink,light(y,(.47,.79,1.04))+(5,6,24),.57)
+    if sky in (4,5):
+        # Retain warm lamp and specular values against the blue night.
+        ink=mix(ink,rgb,smooth((y-150)/69)*.91)
+    return np.clip(ink,5,250)
+
+
 def encode(s):
-    pal,ids=quantize(s.rgb,191)
+    pal,ids=quantize(daylight(s.rgb,s.sky),191)
+    s.tracks=daylight(s.tracks,s.sky)
     lut=np.full(256,0x8000,'u2')
     lut[1:192]=pal
     lut[192:]=rgb15(s.tracks[0])
@@ -597,13 +738,17 @@ def encode(s):
     accent=((195,110,65),(110,144,185),(87,154,126))[s.b]
     rocks=mix(scales,accent,np.linspace(0,1,16)[:,None])
     data=bytearray(8192)
-    data[:8]=b'SOL1'+bytes([s.site,s.b,len(s.anchors),0])
+    data[:8]=b'SOL1'+bytes([s.site,s.b,len(s.anchors),s.sky])
     data[32:544]=lut.astype('>u2').tobytes()
     data[544:576]=rgb15(rocks).astype('>u2').tobytes()
     data[576:1600]=s.grid.tobytes()
     data[1600:5696]=rgb15(s.tracks).astype('>u2').tobytes()
     for i,item in enumerate(s.anchors):
         struct.pack_into('>H6B',data,5696+8*i,*item)
+    if s.b==2:
+        # 128 x 64 one-bit cells, addressed before height projection.
+        wet=s.tidal.reshape(64,4,128,8).sum((1,3))>=16
+        data[6464:7488]=np.packbits(wet).tobytes()
     data.extend(values.tobytes())
     if len(data)!=RECORD: raise ValueError('incorrect field bank size')
     return data

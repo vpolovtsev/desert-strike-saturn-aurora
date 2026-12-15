@@ -738,6 +738,19 @@ static void drawVehicle(int s, int i,unsigned frame,int pilot) {
     static const unsigned char shadow[3][KINDS]={
         {0,1,2,3,2}, {1,0,0,0,1}, {4,3,0,3,1}
     };
+    if (game.locale==2 && game.fighting && (pursuing[s][i] || game.mission==-2) &&
+        wakeBudget && inChannel(pos)) {
+        /* A wake runs behind its owner and all foreground actors. Give
+           both sides the same fixed budget even on an 80-unit field. */
+        if (wakeCount[s]<wakeBudget) {
+            Point h=heading[v->facing];
+            int age=(game.tick+i*11)&31;
+            int w=7+(age>>1), x=p.u-((h.u-h.v)*(age+8)>>5);
+            int y=p.v-((h.u+h.v)*(age+8)>>6);
+            skyLayer(AIR_WAKE,0,x-w,y-(w>>1),2*w,w,0,487);
+            wakeCount[s]++;
+        }
+    }
     contact(p,shadow[race][k]);
     if (v->variant)
         tile(pos.u + 3, pos.v + 4, 3, 2, 1, RGB(31, 22, 6), 459);

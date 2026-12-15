@@ -239,17 +239,69 @@ def shell(d,w=19,h=32):
         d.emit(x,y-h-1,5)
 
 
+def iris_pad(d,x,y,w,full):
+    # Unfurl a cluster of ridged pads, incorporating both a cast and the
+    # reflected leading edge. Leaves have triangular splits at the veins.
+    h=max(1,w//2)
+    d.oval(x,y+1,w+1,h+1,'102439')
+    d.oval(x,y,w,h,'286067')
+    d.oval(x,y-1,w-1,h-1,'438873')
+    d.line([(x-w,y-1),(x-w//2,y-h),(x+1,y-h)],'7eba88')
+    d.poly([(x,y),(x+w,y+1),(x+w-2,y+h+1)],'173445')
+    d.line([(x-w+1,y+1),(x,y)],'6aa781')
+    if full:
+        # One fleshy, open lotus. Gold pollen sits between pink inner petals.
+        for i in range(7):
+            a=-.36-i*.40
+            ca,sa=cos(a),sin(a)
+            q=x+ca*(w+1)
+            r=y-2+sa*(w-1)
+            d.poly([(x,y),(q+sa*1.4,r-ca*2.8),(q,r-2),(q-sa*2,r+ca),(x,y)],'5a315d')
+            d.line([(x,y-2),(q,r-1)],'b74781',2)
+            d.line([(x,y-3),(q,r-2)],'f996a4')
+        d.oval(x,y-2,2,1,'d7657e')
+        d.line([(x-1,y-3),(x+1,y-3)],'ffe5a0')
+        d.emit(x,y-3,5)
+
+
 def pool(d):
-    for i in range(7):
-        x,y=d.r.randint(-13,13),d.r.randint(-5,5)
-        w=d.r.randint(3,8)
-        d.oval(x,y+1,w,w//2,'1a3651')
-        d.oval(x,y,w,w//2,'417b71')
-        d.line([(x-w,y),(x-1,y-w//2),(x+2,y-w//2)],'79a982')
-        d.line([(x,y),(x+w//2,y+w//2)],'20495c')
-        if i%3==0:
-            lantern(d,x,y-2,2,2)
-            d.emit(x,y-3,5)
+    for i in range(6):
+        iris_pad(d,d.r.randint(-13,13),d.r.randint(-4,5),d.r.randint(3,7),False)
+    iris_pad(d,-5,0,d.r.randint(5,8),True)
+    iris_pad(d,8,3,d.r.randint(4,6),d.r.random()<.5)
+
+
+def canopy(d,h):
+    # The old trees have spread horizontally. Boughs trail lanterns into
+    # the current; a gap in the roots lets the far shore show through.
+    r=d.r
+    for i in range(6):
+        k=(-1 if i%2 else 1)
+        a=k*r.randint(6,19)
+        path=[(3,-h+5),(5*k,-h*.6),(2*k,-18),(a*.7,-4),(a,1)]
+        d.line(path,'121f39',6-i//2)
+        d.line([(x-1,y-1) for x,y in path],'295963',3)
+        d.line([(x-2,y) for x,y in path],'578875')
+        d.line([(a-5,2),(a+6,2)],'478e91')
+    for u,v,scale in [(-15,6,9),(13,4,12),(0,1,11),(-4,-5,10)]:
+        d.line([(0,-h+16),(u,-h+v)],'14233f',4)
+        for j in range(19):
+            x=u+r.randint(-scale,scale)
+            y=v-h+r.randint(-6,6)
+            l=r.randint(5,14)
+            c=('122a48','18455a','1d5863','347568','458572')[(j+1)//5]
+            d.poly([(x-4,y),(x+1,y-4),(x+4,y),(x-1,y+l),(x,y+4)],c)
+            d.line([(x-4,y+1),(x,y-4),(x+3,y-2)],'4a9782' if j>7 else '29665e')
+            if (j+u)%6==1:
+                d.line([(x,y),(x-2,y+7),(x,y+l+9)],'225260')
+                d.dot(x,y+l+8,'71c599')
+        x=u-3
+        dy=-h+v+r.randint(14,23)
+        d.line([(u,-h+v),(x,dy-3)],'619270')
+        lantern(d,x,dy,2.5,3.5)
+        d.emit(x,dy,4)
+        d.emit(x+2,dy+4,6)
+    iris_pad(d,12,4,7,True)
 
 
 MODELS=(outcrop,windpost,obelisk,rose,tree,shell)
@@ -270,6 +322,18 @@ def stamp(s,d,x,y,amount=1,shadow=1,air=0):
     pix=np.asarray(d.image)
     iy,ix=np.where(pix[:,:,3]>0)
     dx,dy=ix-d.x,iy-d.y
+    if s.b==2 and shadow and len(dx)>90:
+        # A broken, compressed mirror of the actual tree on the water.
+        # Preserve the live palette where it crosses the reflection.
+        back=(dy<0)&(dy%4!=0)
+        rx=dx[back]+np.rint(1.7*np.sin(dy[back]*1.24+x)).astype(int)
+        ry=2+(-dy[back]*3>>2)
+        iy2,ix2=mask_at(x+rx,y+ry)
+        ok=s.reflections[iy2,ix2]
+        shore=iy2[ok],ix2[ok]
+        ink=pix[iy[back][ok],ix[back][ok],:3].astype('f')
+        haze=(.63*np.exp(-ry[ok]*.038)*amount)[:,None]
+        s.rgb[shore]+=haze*(ink*(.58,.65,.81)-s.rgb[shore])
     if shadow:
         a,b=mask_at(x+dx-(15*dy>>4),y-(11*dy>>5))
         # Dilate projected fragments so walls and twisted branches meet.
@@ -333,6 +397,89 @@ def random_marks(s):
         stamp(s,d,x,y,alpha,0)
 
 
+def concession(d,h):
+    # Hand built turbines and little zinc-roofed desalinators. The rotor
+    # pivots are exported separately as film-space attachment points.
+    for x,y in ((-17,-1),(-6,3),(11,0)):
+        d.oval(x+2,y,11,3,'4d2f38')
+        d.poly([(x-8,y-1),(x+1,y+2),(x+9,y),(x+9,y-7),
+                (x,y-11),(x-8,y-8)],'342432')
+        d.poly([(x-7,y-7),(x,y-4),(x,y+1),(x-7,y-2)],'ae613e')
+        d.poly([(x+1,y-4),(x+8,y-6),(x+8,y-1),(x+1,y+1)],'643c40')
+        d.poly([(x-8,y-8),(x-1,y-11),(x+9,y-8),(x,y-5)],'c07852')
+        d.line([(x-8,y-8),(x-1,y-11),(x+8,y-8)],'ffca77')
+        for k in range(2,9,3):
+            d.line([(x-k,y-3-k//3),(x+6-k,y-5-k//3)],'784542')
+            d.dot(x+k-1,y-2-k//3,'ffb65d')
+        d.line([(x-5,y-3),(x-5,y-1)],'583138',2)
+    d.line([(-18,-10),(-18,-19)],'392334')
+    d.line([(-21,-17),(-15,-19)],'422437')
+    d.dot(-18,-20,'f19854')
+    d.emit(-18,-20,0)
+    x=4
+    for k in (-1,1):
+        d.line([(x+9*k,-4),(x,-h)],'442338',3)
+        d.line([(x+9*k-1,-4),(x-1,-h)],'c58a62')
+        d.line([(x+11*k,-3),(x+14*k,-5)],'a36b53',3)
+    for i in range(3):
+        a,b=8-i*2,-8-i*7
+        d.line([(x-a,b),(x+a-2,b-7),(x-a+2,b-7),(x+a,b)],'643646')
+    d.line([(x,-7),(x,-h)],'492738',3)
+    d.line([(x-1,-8),(x-1,-h)],'f0b268')
+    d.poly([(x-5,-h-2),(x+8,-h-1),(x+15,-h-6),
+            (x+17,-h+3),(x+6,-h+1),(x-4,-h+3)],'52293b')
+    d.line([(x+14,-h-5),(x+16,-h+1)],'d88146',2)
+    d.line([(x-3,-h-2),(x+7,-h)],'ffca7c')
+    d.oval(x-3,-h,3,3,'321d36')
+    d.emit(x-3,-h,7,14)
+
+
+def chapel(d,h):
+    # Two small flying buttresses support a glass reliquary. The light
+    # moves around the clerestory and cloth hangs from the east outrigger.
+    for k in (-1,1):
+        d.line([(0,-h+10),(k*17,-12),(k*17,-6)],'221d47',6)
+        d.line([(0,-h+9),(k*17,-12),(k*17,-7)],'817491',3)
+        d.line([(0,-h+8),(k*18,-12),(k*18,-7)],'d8ad65')
+        d.line([(k*17,-15),(k*17,-2)],'222240',5)
+        d.line([(k*17-1,-15),(k*17-1,-2)],'c2986c',2)
+        d.poly([(k*17,-25),(k*17+3,-14),(k*17,-13),(k*17-3,-14)],'796688')
+        d.dot(k*17,-25,'f5d076')
+    for y,r,color in ((0,14,'212048'),(-3,12,'af8357'),(-7,9,'3b3862')):
+        d.poly([(-r,y-4),(-r,y),(0,y+5),(r,y),(r,y-4),(0,y-8)],color)
+        d.line([(-r,y-4),(0,y),(r,y-4)],'ebc07d')
+    for k in (-1,1):
+        d.poly([(0,-7),(k*8,-10),(k*8,-h+7),(0,-h-1)],
+               '62689d' if k<0 else '323463')
+        d.line([(k*8,-10),(k*8,-h+8),(0,-h-2)],'b58e64')
+        d.poly([(k*2,-12),(k*6,-14),(k*6,-h+10),(k*4,-h+6),(k*2,-h+11)],'231f48')
+        d.line([(k*3,-13),(k*3,-h+10)],'6e97bc',2)
+        d.line([(k*4,-17),(k*4,-h+10)],'d4d2bd')
+        d.poly([(0,-h-12),(k*10,-h+8),(0,-h+12)],'7181bd' if k<0 else '3b3162')
+        d.line([(0,-h-12),(k*10,-h+8),(0,-h+12)],'d7a764')
+    d.line([(0,-h-13),(0,-7)],'dca968')
+    d.line([(8,-h+4),(22,-h+7)],'392450',3)
+    d.line([(8,-h+3),(22,-h+6)],'e4b363')
+    d.emit(0,-h-12,2)
+    d.emit(0,-h+9,3,8)
+    d.emit(12,-h+6,8,17)
+
+
+def driftglass(d):
+    # A small, mechanical pair of transit instruments at the lip.
+    for x,y in ((-10,-3),(9,1)):
+        d.oval(x,y,8,3,'201f43')
+        d.oval(x,y-2,7,3,'aa785c')
+        d.oval(x,y-3,6,2,'454775')
+        d.line([(x,y-5),(x,y-13)],'3f3656',4)
+        d.line([(x-1,y-5),(x-1,y-14)],'cba16c')
+        d.oval(x,y-14,6,6,'1d1f45')
+        d.oval(x,y-14,5,5,'99785f')
+        d.oval(x,y-14,4,4,'384a87')
+        d.line([(x-4,y-17),(x,y-19),(x+3,y-17)],'f6d19b')
+        d.emit(x,y-14,9,6)
+
+
 def arch(d,seed):
     # A flight of stone bridges receding through the deep side of the vault.
     h=seed%13
@@ -379,23 +526,41 @@ def dress(s):
             # Keep the fort's contact column clear at all sites.
             if not s.exp and ((side and u<120) or (not side and u>s.end-120)):
                 continue
-            if s.b==0:
-                if (s.site+i+side*3)%4==1:
+            # Leave a clean outline around the moving pump, clock or
+            # nursery. The outer contour still carries short undergrowth.
+            if not s.exp and side and abs(u-(290+8*s.b)) < 54:
+                if s.b==1: continue
+                brush(d,s.b==0)
+            elif s.b==0:
+                if (s.site+i+side*3)%4==0:
+                    concession(d,rng.randint(29,37))
+                elif (s.site+i+side*3)%4==1:
                     windpost(d,h=rng.randint(27,41))
                 elif (s.site+i+side)%3:
                     outcrop(d,w=rng.randint(9,19),h=rng.randint(13,39))
                 else:
                     brush(d)
             elif s.b==1:
-                if (s.site+i+side)%4==2:
+                kind=(s.site+i+side)%5
+                if kind==2:
                     rose(d)
+                elif kind==3:
+                    chapel(d,rng.randint(30,41))
+                elif kind==0:
+                    driftglass(d)
                 else:
                     obelisk(d,h=rng.randint(25,50))
             else:
-                if (s.site+i+side*3)%4==0:
+                kind=(s.site+i+side*3)%6
+                if kind==0:
                     shell(d)
-                elif (s.site+i)%2:
-                    tree(d,h=rng.randint(26,42))
+                elif kind in (1,4):
+                    if side:
+                        pool(d)
+                    else:
+                        canopy(d,rng.randint(35,53))
+                elif kind==3:
+                    tree(d,h=rng.randint(26,36))
                 else:
                     pool(d)
             stamp(s,d,x,y,.98,.67,.14 if side==0 else .08)

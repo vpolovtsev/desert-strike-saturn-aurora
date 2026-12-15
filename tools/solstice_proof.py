@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 from flight_probe import region
 from planetfall_gate import coff_symbols
-from planetfall_optics import section
+from planetfall_optics import section, channels, field_plane
 from solstice_layout import RECORD, HEADER, POSE, _files
 from terrain_proof import native, rgb555
 
@@ -135,6 +135,97 @@ def orbits(run, symbols, files):
     return rows
 
 
+def field_check(c, site, files):
+    rec=files['FIELDS.BIN'][site*RECORD:(site+1)*RECORD]
+    name=c.label
+    biome=rec[5]
+    expedition=24<=site<33
+    c.require(screen=13 if expedition else 8,fieldSite=site,visibleSite=site,loaded=site,
+              currentArt=1+biome,pending=-1)
+    if site<24:
+        c.require(race=site//8,node=site%8)
+    c.resident(rec)
+    v=c.v2
+    check(big(v['VRAM'][:262144])==rec[HEADER:],name+': installed field differs from disc')
+    check(c.reg(0x28)&0x3f00==0x1a00 and c.reg(0x9a)&0x3f00==0x200,
+          name+': bitmap format or line scroll disabled')
+    parity=c.reg(0x84)&1
+    lines=2*((c.reg(0xa4)&7)<<16 | c.reg(0xa6))
+    check(lines==0x7c000+1024*parity,name+': wrong camera line table')
+    for i in range(2):
+        offset=0x7c000+i*1024
+        table=np.frombuffer(big(v['VRAM'][offset:offset+896]),'>u4')
+        check(np.array_equal(table,((np.arange(224)+i)>>1)<<16),
+              name+': corrupt line table')
+    active=c.reg(0x2c)>>8&7
+    phases=[]
+    for i in range(2):
+        ink=big(v['CRAM'][i*512:(i+1)*512])
+        check(ink[:384]==rec[32:416],name+': pigment table')
+        ids=[t for t in range(32) if ink[384:]==rec[1600+t*128:1728+t*128]]
+        check(ids,name+': incomplete animated lights')
+        phases.append(ids[0])
+    check(active<2 and (phases[0]-phases[1])%32 in (1,31),
+          name+': light tracks are stalled or misbanked')
+    sky=(ROOT/'assets/solstice-air.bin').read_bytes()[biome*9216:(biome+1)*9216]
+    check(big(c.v1['VRAM'][0x680a0:0x688a0])==sky[:2048] and
+          big(c.v1['VRAM'][0x77c40:0x79840])==sky[2048:],name+': wrong weather patterns')
+    commands=list(c.commands())
+    veils=[q for q in commands if q[0]==2 and q[2]==0x88 and q[4]*8 in (0x680a0,0x77c40)]
+    check(veils and len(commands)<1900,name+': missing weather or command overflow')
+    # State and PNG hotkeys land on different VBlanks. Compare stable
+    # regions after decoding the real line table and grading in 8-bit.
+    base=channels(field_plane(v))*8
+    adjust=np.array([((c.reg(a)+256)&511)-256 for a in (0x114,0x116,0x118)])
+    check(c.reg(0x110)&0x43==2 and not c.reg(0x112)&2,name+': field tint leaked onto HUD')
+    base=np.clip(base+adjust,0,255)//8
+    actual=channels(rgb555(c.shot))
+    mask=np.all(abs(actual-base)<=1,axis=2)[35:150]
+    hits=int(mask.sum())
+    # A field with no legible untreated terrain is itself a regression.
+    check(hits>7000, f'{name}: only {hits} ground pixels match the displayed frame')
+    return dict(label=name,site=site,biome=biome,sky=rec[7],captions=c.captions(),
+                table=parity,tracks=phases,active=active,commands=len(commands),
+                veils=len(veils),visible_ground=hits,stream_ticks=c.integer('streamAge'))
+
+
+def positions(run,symbols,files,sites,prefix):
+    rows=[]
+    sheet=Image.new('RGB',(4*320,((len(sites)+3)//4)*224),'#080919')
+    for j,site in enumerate(sites):
+        if site<24:
+            name=f'p{site//8}-{site%8}'
+        elif site<33:
+            name=f'r{(site-24)//3}-c{site%3}-field'
+        else:
+            name=f'home-{site-33}'
+        c=Capture(run/(name+'.mc0'),symbols)
+        rows.append(field_check(c,site,files))
+        sheet.paste(Image.fromarray(c.shot[:,:,::-1]),(320*(j%4),224*(j//4)))
+    sheet.save(OUTPUT/(prefix+'.png'))
+    return rows
+
+
+def fields(run,symbols,files):
+    return positions(run,symbols,files,range(24),'fields')
+
+
+def wings(run,symbols,files):
+    rows=positions(run,symbols,files,range(24,33),'wings')
+    for i,entry in enumerate(rows):
+        prefix=f'r{i//3}-c{i%3}'
+        c=Capture(run/(prefix+'-world.mc0'),symbols)
+        entry['world']=world_check(c,entry['biome'],24+i,files)
+        log=(run/(prefix+'.jsonl')).read_text(encoding='utf-8-sig').splitlines()
+        end=json.loads(log[-1])
+        check(end['result']==1 and (end['race'],end['chapter'])==divmod(i,3),prefix+': missing extraction')
+        entry['result']=end['result']
+        entry['elapsed_ticks']=end['tick']
+        if (run/(prefix+'-debrief.mc0')).exists():
+            entry['debrief']=Capture(run/(prefix+'-debrief.mc0'),symbols).captions()
+    return rows
+
+
 def world_check(c, theater, site, files):
     c.require(worldBiome=theater,screen=13 if site<33 else 15)
     bank=files['TERRAIN.BIN'][-3*11040:]
@@ -170,7 +261,7 @@ def worlds(run,symbols,files):
         landing=Capture(run/(field+'.mc0'),symbols)
         landing.require(screen=8 if i<3 else 13,fieldSite=site,loaded=site,currentArt=1+i%3)
         rows[-1]['stream_ticks']=landing.integer('streamAge')
-        rows[-1]['landing_captions']=landing.captions()
+        rows[-1]['landing']=field_check(landing,site,files)
         landing.resident(files['FIELDS.BIN'][site*RECORD:(site+1)*RECORD])
     return rows
 
@@ -203,7 +294,7 @@ def menu(run,symbols,files):
     return rows
 
 
-CHECKS={'orbits':orbits,'worlds':worlds,'menu':menu}
+CHECKS={'fields':fields,'wings':wings,'orbits':orbits,'worlds':worlds,'menu':menu}
 
 
 def main():

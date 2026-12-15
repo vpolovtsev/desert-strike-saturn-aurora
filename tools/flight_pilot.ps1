@@ -30,7 +30,7 @@ function Invoke-Flight([string]$id) {
         $p=$row | ConvertFrom-Json
         if ($p.race -ne $fleet -or $p.chapter -ne $chapter) { throw "Wrong mission in $id : $row" }
         if ($p.result) {
-            Wait-Emulation 900; Save-Frame "$id-debrief"
+            Wait-Emulation 900; Save-State "$id-debrief"; Save-Frame "$id-debrief"
             if ($p.result -ne 1) { throw "Expedition lost: $id : $row" }
             return
         }

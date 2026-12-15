@@ -151,9 +151,16 @@ def _field(site, record):
         raise ValueError(f"{label}: wrong surface or theater")
     if record[6] > 96:
         raise ValueError(f"{label}: too many anchors")
+    if record[7] >= 6:
+        raise ValueError(f"{label}: invalid lighting preset")
+    if bool(any(record[6464:7488])) != (biome == 2):
+        raise ValueError(f"{label}: invalid tidal mask")
     for anchor in range(record[6]):
         if struct.unpack_from(">H", record, ANCHORS + 8*anchor)[0] >= 1024:
             raise ValueError(f"{label}: anchor {anchor} outside 1024-pixel plane")
+        kind, scale = record[ANCHORS + 8*anchor+3:ANCHORS + 8*anchor+5]
+        if kind > 9 or scale > 24:
+            raise ValueError(f"{label}: invalid attachment {anchor}")
     _inks(label, record[32:544])
     _inks(label + " light tracks", record[TRACKS:ANCHORS])
     if 0 in record[HEADER:]:
