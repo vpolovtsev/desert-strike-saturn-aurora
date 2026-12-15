@@ -2,6 +2,7 @@
 #include "build/gfs.h"
 #include "build/terrain_size.h"
 #include "terrain_store.h"
+#include "sound.h"
 
 /* Terrain occupies the bottom of low work RAM. GFS retains its manager and
    directory pointers, so its aligned workspace lives in the last 8 KiB of
@@ -80,6 +81,18 @@ const unsigned char *campaignAtlas(int race) {
     return (const unsigned char *)directory + directory[race];
 }
 
+static Sint32 fieldFile;
+typedef char SurfaceFits[(FIELD_BASE+FIELD_RECORD==BEARING_BASE &&
+    FIELD_RECORD-FIELD_META==1024*256)?1:-1];
+
+int surfaceLoad(int site,int biome) {
+    if ((unsigned)site>=FIELD_SITES || (unsigned)biome>=3) return 0;
+    musicDataCut();
+    if (GFS_Load(fieldFile,site*FIELD_SECTORS,(void *)FIELD_DATA,FIELD_RECORD)!=FIELD_RECORD) return 0;
+    return *(const Uint32 *)FIELD_DATA==0x534f4c31 &&
+           FIELD_DATA[4]==site && FIELD_DATA[5]==biome && FIELD_DATA[6]<=96;
+}
+
 int terrainStoreInit(void) {
     static int result; /* 0: not attempted, -1: failed, 1: loaded */
     TerrainGfsWork *work = TERRAIN_GFS;
@@ -102,6 +115,11 @@ int terrainStoreInit(void) {
     directory = (const volatile Uint32 *)((const unsigned char *)TERRAIN_DATA +
                                          TERRAIN_ATLAS_OFFSET);
     if (!atlasDirectoryValid(directory)) return 0;
+    GfsDirId info;
+    fieldFile=GFS_NameToId((Sint8 *)"FIELDS.BIN");
+    if (fieldFile<0 || GFS_GetDirInfo(fieldFile,&info)!=GFS_ERR_OK ||
+        (GFS_DIR_ATR(&info)&GFS_ATR_DIR) ||
+        GFS_DIR_SIZE(&info)!=FIELD_SITES*FIELD_RECORD) return 0;
     result = 1;
     return 1;
 }

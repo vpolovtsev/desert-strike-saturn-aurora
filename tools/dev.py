@@ -105,6 +105,7 @@ class Project:
 
     def check(self):
         from lantern_layout import SLOTS, check_layout
+        from solstice_layout import check_solstice
 
         cfg = self.config
         artifacts = {name: self.path(value) for name, value in cfg["artifacts"].items()}
@@ -183,7 +184,7 @@ class Project:
                     frames = wav.getnframes()
                     require(len(wav.readframes(frames)) == frames * 4, f"Truncated WAV: {name}")
         return {"packed_assets": len(cfg["assets"]), "audio_tracks": len(cfg["tracks"]),
-                "chassis_banks": banks,
+                "chassis_banks": banks, "solstice": check_solstice(self.root, image),
                 "sgl_commands": commands, "command_end": hex(command_end),
                 "dma_base": hex(dma), "dma_headroom_bytes": dma-command_end,
                 "vdp1_ranges": len(ranges), "program_end": hex(end), "work_area": hex(limit),

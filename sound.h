@@ -21,5 +21,6 @@ enum {
 };
 
 void playFx(int cue);
+void musicDataCut(void);
 
 #endif

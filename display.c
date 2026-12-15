@@ -137,49 +137,9 @@ int camera, cameraV=WIDTH/2;
 static int scrollX(void) { return camera-(cameraV-WIDTH/2); }
 static int scrollY(void) { return (camera+cameraV-WIDTH/2)>>1; }
 static int currentArt = -1;
-static int fieldSite, residentSite=-1, visibleSite=-1;
+static int fieldSite, visibleSite=-1;
 static Point submittedScroll, displayedScroll;
-#include "groundglass_ground.inc"
-#include "terrain_height.inc"
-#include "groundglass_relief.inc"
-typedef char ReliefBelowBearings[(0x002c0000+GG_PANELS*GG_PANEL_BYTES<=BEARING_BASE)?1:-1];
-/* One 512x256 RGB/index plane in the reserved low-RAM staging region. */
-#define RELIEF_STAGE ((Uint16 *)0x00280000)
-int reliefStageSite=-1, reliefStageBiome=-1, reliefStageStep;
-static void reliefStageSelect(int site,int biome) {
-    if (site==reliefStageSite && biome==reliefStageBiome) return;
-    reliefStageSite=site;
-    reliefStageBiome=biome;
-    reliefStageStep=0;
-}
-void landscapePrewarm(int site,int biome) {
-    reliefStageSelect(site,biome);
-    const unsigned char *scene=reliefRecord(67+site);
-    int step=reliefStageStep;
-    if (step<4) reliefGrain(RELIEF_STAGE,site,step);
-    else if (step<6) reliefTrails(RELIEF_STAGE,site,biome,step-4);
-    else if (step<10) reliefMaterials(RELIEF_STAGE,site,step-6);
-    else if (step==10) {
-        reliefPrepare(site,biome);
-        reliefLight(groundglassGround+site*GG_RECORD_BYTES+2*64,
-                    (const Uint16 *)(scene+34+4*scene[1]));
-    } else if (step<43) reliefWarp(RELIEF_STAGE,(step-11)*16);
-    else if (step<43+scene[1]) reliefStamp(RELIEF_STAGE,site,step-43);
-    else return;
-    reliefStageStep=step+1;
-}
-static void reliefFinish(int site,int biome) {
-    reliefStageSelect(site,biome);
-    int end=43+reliefRecord(67+site)[1];
-    while (reliefStageStep<end) landscapePrewarm(site,biome);
-}
-static void reliefTransfer(void) {
-    const Uint32 *src=(const Uint32 *)RELIEF_STAGE;
-    volatile Uint32 *dst=(volatile Uint32 *)VDP2_VRAM_A0;
-    for (int i=0;i<512*256/2;i++) dst[i]=src[i];
-    for (int y=0;y<8;y++) for (int x=0;x<16;x++)
-        visibleRelief[y][x]=reliefGrid[y][x];
-}
+#include "solstice_surface.inc"
 static int revealArt, revealHud;
 static int menuAlphaWanted, menuAlphaApplied, fieldGlassEnabled;
 void menuAlpha(int active) { menuAlphaWanted=active; }
@@ -205,7 +165,7 @@ void holdHudForRebuild(void) {
 void landscape(int site,int locale) {
     fieldSite=site;
     submittedScroll=(Point){scrollX(),scrollY()};
-    if (currentArt!=1+locale || visibleSite!=site) reliefFinish(site,locale);
+    surfaceStage(site,locale);
     paintUnits();
     art(1+locale);
 }
@@ -239,14 +199,22 @@ static void holdPicture(void) {
     const volatile Uint16 *palette=(const volatile Uint16 *)VDP2_COLRAM+phaseBank*256;
     int indexed=currentArt>=ART_PHASE && currentArt<ART_PHASE+3;
     int terrain=currentArt>=1 && currentArt<=3;
-    int sx=terrain?(displayedScroll.u&511):0, sy=terrain?displayedScroll.v:0;
+    int sx=terrain?displayedScroll.u:0, sy=terrain?displayedScroll.v:0;
     slScrWindowModeNbg0(0);
     slScrPosNbg0(0,0);
     slPriorityNbg0(2);   /* fill below the retiring VDP1 actors */
     slSynch();
     for (int y=0;y<224;y++) {
         volatile Uint16 *d=hud+y*512;
-        if (indexed) {
+        if (terrain) {
+            const volatile Uint16 *line=src+((y+sy)&255)*512;
+            int left=sx+((sy+y)>>1);
+            for (int x=0;x<320;x++) if (!d[x]) {
+                int u=(x+left)&1023;
+                Uint16 pair=line[u>>1];
+                d[x]=0x8000|palette[(u&1)?pair&255:pair>>8];
+            }
+        } else if (indexed) {
             const volatile Uint16 *s=src+y*256;
             for (int x=0;x<320;x+=2) {
                 unsigned v=*s++;
@@ -266,7 +234,7 @@ static void holdPicture(void) {
     slSynch();   /* B0 is opaque before the first write to A0 */
 }
 static void installArt(int id,int land,int wasPhase) {
-    if (currentArt==0) slLineScrollModeNbg1(0);
+    slLineScrollModeNbg1(0);
     slScrPosNbg1(0,0);
     if (land) {
         static const signed char grade[3][3]={{-3,-4,-3},{-4,-4,-2},{-4,-2,-3}};
@@ -275,10 +243,10 @@ static void installArt(int id,int land,int wasPhase) {
         slColOffsetOn(NBG1ON);
     } else slColOffsetOff(NBG1ON);
     currentArt = id;
-    if (wasPhase) slIntFunction(0);
+    slIntFunction(0);
     /* A0 is hidden by the outgoing B0 picture (TV off only at boot). */
     slBitMapNbg1(COL_TYPE_32768,BM_512x256,(void *)VDP2_VRAM_A0);
-    if (wasPhase || (id>=ART_PHASE && id<ART_PHASE+3)) {
+    {
         slBMPaletteNbg1(0);
         slColRAMOffsetNbg1(0);
     }
@@ -289,9 +257,12 @@ static void installArt(int id,int land,int wasPhase) {
     fieldGlass(land);
     if (land) {
         skyInstall(id-1);
-        if (fieldSite!=residentSite) { groundInstall(fieldSite); residentSite=fieldSite; }
-        terrainScarsPalette((const volatile Uint16 *)(groundglassGround+fieldSite*GG_RECORD_BYTES+2*64));
-        reliefTransfer(); visibleSite=fieldSite;
+        slBitMapNbg1(COL_TYPE_256,BM_1024x256,(void *)VDP2_VRAM_A0);
+        phaseBank=0;
+        terrainScarsPalette(SUN_ROCK);
+        surfaceTransfer(); visibleSite=fieldSite;
+        phasePending=0; phaseTick=0;
+        slIntFunction(phaseTransferred);
         return;
     }
     if (id>=ART_CHART && id<ART_CHART+3) {
@@ -324,11 +295,11 @@ void art(int id) {
     int land=id>=1 && id<=3, boot=currentArt<0;
     int wasPhase=currentArt>=ART_PHASE && currentArt<ART_PHASE+3;
     if (id==currentArt && (!land || visibleSite==fieldSite)) return;
-    if (land) reliefFinish(fieldSite,id-1);
+
     if (boot) { slTVOff(); slSynch(); revealArt=1; }
     else holdPicture();
     installArt(id,land,wasPhase);
-    if (land) slScrPosNbg1((submittedScroll.u&511)*65536,(submittedScroll.v&255)*65536);
+
     if (!boot) {
         slPriorityNbg0(0);  /* atomically uncover the complete incoming A0 */
         slSynch();
@@ -854,42 +825,6 @@ static void structures(int s,unsigned frame) {
         }
     }
 }
-/* Consecutive world columns are adjacent strips of one painted material.
-   Each strip is independently addressable; every column shares its vertices
-   with its neighbour, including the two outside the playable base endpoints. */
-static void mapPanel(Point a,Point b,Point c,Point d,int phase,int row,int rows,int depth) {
-    if ((a.u<0 && b.u<0 && c.u<0 && d.u<0) ||
-        (a.u>=320 && b.u>=320 && c.u>=320 && d.u>=320) ||
-        (a.v<0 && b.v<0 && c.v<0 && d.v<0) ||
-        (a.v>=224 && b.v>=224 && c.v>=224 && d.v>=224)) return;
-    SPRITE sprite = {0};
-    sprite.CTRL = 2;
-    sprite.PMOD = 0xc8;   /* opaque RGB lookup, no end codes */
-    groundPanel(&sprite,phase,row,rows);
-    sprite.XA = a.u - 160;
-    sprite.YA = a.v - 112;
-    sprite.XB = b.u - 160;
-    sprite.YB = b.v - 112;
-    sprite.XC = c.u - 160;
-    sprite.YC = c.v - 112;
-    sprite.XD = d.u - 160;
-    sprite.YD = d.v - 112;
-    slSetSprite(&sprite, depth * 65536);
-}
-/* The visible bed is one continuous VDP2 landscape. Only tactically active
-   ground gets material inlays; do not draw an opaque playfield or perimeter. */
-static void terrainPocket(int loc) {
-    static const unsigned char range[3][2]={{0,69},{61,114},{105,175}};
-    int lo=range[loc][0],hi=range[loc][1];
-    static const Uint16 mark[]={RGB(22,18,11),RGB(13,23,25),RGB(12,23,19)};
-    for (int i=0;i<5;i++) {
-        int u=204+i*40, v=lo+9+((fieldSite+i*13)%29),w=14+(i&1)*8,d=8+(i&2)*2;
-        mapPanel(project(u,v,0),project(u+w,v,0),project(u+w,v+d,0),project(u,v+d,0),
-                 fieldSite+i,(i*6)%36,15,487);
-        tile(u,lo,7,1,0,mark[loc],484); tile(u+22,hi,7,1,0,mark[loc],484);
-    }
-}
-
 /* Give shore props a permanent berth outside the fort column. Their world
    coordinates must not pop when a defender is destroyed or the camera pans. */
 static Point shoreBerth(int u,int v,int radius) {
@@ -980,13 +915,12 @@ static void relay(unsigned frame) {
 #include "prism_objective.inc"
 
 #include "prism_land.inc"
-#include "living_land.inc"
 void arena(unsigned frame) { arenaForPilot(frame,-1); }
 void arenaForPilot(unsigned frame,int pilot) {
     int loc = game.locale;
     /* NBG1 registers latch one presentation BEFORE the VDP1 list built
        below reaches scanout. Feed the matching previously submitted camera. */
-    slScrPosNbg1((submittedScroll.u&511)*65536,(submittedScroll.v&255)*65536);
+    surfaceScroll(submittedScroll);
     displayedScroll=submittedScroll;
     submittedScroll=(Point){scrollX(),scrollY()};
     int end=game.mission==-2?TAC_LENGTH:LENGTH;
@@ -995,11 +929,10 @@ void arenaForPilot(unsigned frame,int pilot) {
         basinProp(u,(u/80+fieldSite)&1,loc);
     }
     weather(loc,frame);
-    if (game.mission!=-2) terrainPocket(loc);
+
     terrainScarsDraw();
     if (game.mission==BLACK_IRIS)
         for (int u=PULSE_MIN_U;u<PULSE_MAX_U;u+=40) irisGrid(u);
-    livingLand(fieldSite,frame);
     int anchor=102+(fieldSite*29%90);
     /* One machine on the near bank, visible at the relay inspection stop.
        Two far-bank berths left the moving heads behind the upper HUD. */

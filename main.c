@@ -255,6 +255,7 @@ static void beginLanding(void) {
     if (rank>=2) game.income[0]++;
     camera=30; cameraV=BASE_VIEW_V;
     landscape(race*PORTS+node,theaterFor(race,node));
+    musicPlay(node==BLACK_IRIS ? 6 : 1+race);
     travel=0;
     change(LANDING);
 }
@@ -916,9 +917,6 @@ static void drawReveal(void) {
     }
 }
 static void draw(void) {
-    if (screen==BRIDGE || screen==FLIGHT ||
-        (screen==CINEMA && !reel && !reelPreview))
-        landscapePrewarm(race*PORTS+node,theaterFor(race,node));
     if (screen==COMMAND || screen==LOADOUT || screen==WORKS) heldWorld();
     else if (screen!=EXPEDITION) backdropMotion(frame);
     switch (screen) {

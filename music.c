@@ -162,6 +162,9 @@ void musicInit(void) {
     scsp[17 * 16 + 11] = (7 << 5) | 15;
     slSoundOnWait();
 }
+/* Data and CDDA share the pickup. The next scene owns the next cue,
+   including when its track number happens to match the previous one. */
+void musicDataCut(void) { requested=playing=-1; retry=0; }
 void musicPlay(int id) {
     requested = id;
     retry = 0;

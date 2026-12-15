@@ -8,6 +8,12 @@ int terrainStoreInit(void);
    plate payload), or null for an invalid race or terrain load failure. */
 const unsigned char *campaignAtlas(int race);
 
+/* One site is 132 data sectors. Metadata, then 1024 x 256 8bpp texels. */
+enum { FIELD_BASE=0x00280000, FIELD_SECTORS=132, FIELD_SITES=36,
+       FIELD_RECORD=FIELD_SECTORS*2048, FIELD_META=8192 };
+#define FIELD_DATA ((const unsigned char *)FIELD_BASE)
+int surfaceLoad(int site,int biome);
+
 /* Big-endian CD directory; each record describes a native 4bpp crop. */
 typedef struct {
     unsigned int offset;
@@ -15,7 +21,7 @@ typedef struct {
 } MotionClip;
 enum { MOTION_POSES=32 };
 #define FORT_MOTION_DATA ((const unsigned char *)0x00250000)
-/* The terrain relief staging plane and the 7 KiB panel scratch end
+/* A single Solstice surface, including its light tracks, ends
    below this address. SatLink retains 0x002e0000 through 0x002fffff. */
 #define BEARING_BASE 0x002c2000
 #define BEARING_DATA ((const unsigned char *)BEARING_BASE)

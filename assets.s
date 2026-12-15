@@ -40,6 +40,10 @@ _slipwayPlate:
 _irisPlate:
     .incbin "assets/iris.lz"
     .align 2
+    .global _weatherArt
+_weatherArt:
+    .incbin "assets/solstice-air.bin"
+    .align 2
     .global _skyObjects
 _skyObjects:
     .incbin "assets/sky-objects.bin"
@@ -75,10 +79,6 @@ _impactBasins:
     .global _prismPlates
 _prismPlates:
     .incbin "assets/prism-faces.bin"
-    .align 2
-    .global _groundglassRelief
-_groundglassRelief:
-    .incbin "assets/groundglass-relief.bin"
     .align 2
     .global _bridgeCrew
 _bridgeCrew:

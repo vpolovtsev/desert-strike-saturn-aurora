@@ -23,9 +23,6 @@ void art(int id);
 /* Select menu compositing for the next presentation, independently of art. */
 void menuAlpha(int active);
 void landscape(int site,int locale);
-/* Step is 0..43+stamp count; the final value means the plane is ready. */
-extern int reliefStageSite, reliefStageBiome, reliefStageStep;
-void landscapePrewarm(int site,int biome);
 void backdropMotion(unsigned frame);
 void present(void);
 void paintUnits(void);

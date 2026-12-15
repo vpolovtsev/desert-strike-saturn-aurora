@@ -1,5 +1,11 @@
 # Desert Strike Saturn — The Signal Run: Black Iris
 
+## Solstice development
+
+Work in **Desert Strike Saturn Aurora**, branch `codex/solstice` from Lantern `b12a850`. The publication remote is [Aurora](https://github.com/vpolovtsev/desert-strike-saturn-aurora). The original project is the local upstream. Launch tests only via `python tools/isolated_qa.py` on a private desktop.
+
+The first mixed-mode build installs one 132-sector field into low RAM and uses VDP2 line scroll to recover the 1:2 shear of a 1024×256 8-bit painting. The 36 fields, 3 charts, weather and 24 destination records passed the packed checks, simulation, typography, 27 Python checks and host geometry. The first hidden home, midfield and rival captures for all three climates are in the run named by `build/qa/solstice/storm-a.json`. Camera close-ups, presentation work and final disc acceptance follow. Earlier builds are recorded below.
+
 ## Lantern pressing
 
 This local fork is on `codex/lantern` from Aurora `9488f67`. Extract **`build/Desert-Strike-Lantern.zip`** and load **`game.cue`** beside its ISO and seven WAVs. Open **`build/Lantern-Field-Guide.html`** offline for the 30 loadouts, three earned ace patterns, eight directions, structures, footage and matchup results. [The recipes and verification commands](tools/LANTERN.md) cover rebuilding both artifacts. The older sections below record previous builds.
