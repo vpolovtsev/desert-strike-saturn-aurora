@@ -27,7 +27,15 @@ New-Item -ItemType Directory -Path $snaps -Force | Out-Null
 if ($SeedSave) {
     $saveDirectory = Join-Path $run 'sav'
     New-Item -ItemType Directory -Path $saveDirectory -Force | Out-Null
-    foreach ($file in $seedFiles) { Copy-Item -LiteralPath $file.FullName -Destination $saveDirectory }
+    # Every pressing changes the MD5 in Mednafen's default filename. A
+    # single explicit seed belongs to this isolated run even across builds.
+    if ($env:SATURN_ISOLATED_QA -and @($seedFiles | Group-Object Extension | Where-Object Count -gt 1).Count) {
+        throw 'Supply just one set of backup files for the isolated seed.'
+    }
+    foreach ($file in $seedFiles) {
+        $target = if ($env:SATURN_ISOLATED_QA) { 'test' + $file.Extension } else { $file.Name }
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $saveDirectory $target)
+    }
 }
 $firmware = Join-Path (Split-Path $Emulator -Parent) 'firmware'
 $bios = Join-Path $firmware 'mpr-17933.bin'
@@ -39,6 +47,17 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class SaturnInput {
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+    public static IntPtr GameWindow(uint pid) {
+        IntPtr w=IntPtr.Zero;
+        while ((w=FindWindowEx(IntPtr.Zero,w,"SDL_app",null))!=IntPtr.Zero) {
+            uint owner;
+            GetWindowThreadProcessId(w,out owner);
+            if (owner==pid) return w;
+        }
+        return IntPtr.Zero;
+    }
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
@@ -71,20 +90,21 @@ function Press-Key([string]$name, [int]$duration = 150) {
     Assert-Running
     if (!$keys.ContainsKey($name)) { throw "Unsupported scenario key: $name" }
     $process.Refresh()
-    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Emulator window disappeared.' }
+    $gameWindow = [SaturnInput]::GameWindow($process.Id)
+    if ($gameWindow -eq [IntPtr]::Zero) { throw 'Emulator window disappeared.' }
     # Target only this SDL window: never inject global OS keyboard state.
-    [void][SaturnInput]::PostMessage($process.MainWindowHandle, 0x6, [IntPtr]::new(1), [IntPtr]::Zero)
-    [void][SaturnInput]::PostMessage($process.MainWindowHandle, 0x7, [IntPtr]::Zero, [IntPtr]::Zero)
+    [void][SaturnInput]::PostMessage($gameWindow, 0x6, [IntPtr]::new(1), [IntPtr]::Zero)
+    [void][SaturnInput]::PostMessage($gameWindow, 0x7, [IntPtr]::Zero, [IntPtr]::Zero)
     $vk = [byte]$keys[$name]
     $scan = if ($name -eq 'FAST') { [byte]0x29 } else { [byte][SaturnInput]::MapVirtualKey($vk, 0) }
     $bits = [int64]1 -bor ([int64]$scan -shl 16)
     if ($name -in @('UP','DOWN','LEFT','RIGHT')) { $bits = $bits -bor (1 -shl 24) }
-    if (![SaturnInput]::PostMessage($process.MainWindowHandle, 0x100, [IntPtr]::new([int]$vk), [IntPtr]::new($bits))) {
+    if (![SaturnInput]::PostMessage($gameWindow, 0x100, [IntPtr]::new([int]$vk), [IntPtr]::new($bits))) {
         throw "Could not post $name to emulator window."
     }
     try { Wait-Emulation $duration }
     finally {
-        [void][SaturnInput]::PostMessage($process.MainWindowHandle, 0x101, [IntPtr]::new([int]$vk),
+        [void][SaturnInput]::PostMessage($gameWindow, 0x101, [IntPtr]::new([int]$vk),
             [IntPtr]::new(($bits -bor [int64]0xC0000000L)))
     }
     if ($name -ne 'EXIT') { Wait-Emulation 150 }
@@ -131,6 +151,8 @@ try {
         '-ss.input.port1.gamepad.left', 'keyboard 0x0 80', '-ss.input.port1.gamepad.right', 'keyboard 0x0 79',
         '-ss.input.port1.gamepad.ls', 'keyboard 0x0 4', '-ss.input.port1.gamepad.rs', 'keyboard 0x0 22')
     if (!$NoAudioCapture) { $arguments += @('-soundrecord', (Join-Path $run 'audio.wav')) }
+    if ($env:SATURN_ISOLATED_QA) { $arguments += @('-sound', '0', '-video.driver', 'softfb') }
+    if ($env:SATURN_ISOLATED_QA -and $SeedSave) { $arguments += @('-filesys.fname_sav', 'test.%x') }
     $arguments += $Cue
     if ($VideoCapture) {
         # Insert options before the final positional disc path.
@@ -138,16 +160,27 @@ try {
         $report['video'] = Join-Path $run 'display.mov'
     }
     $quoted = ($arguments | ForEach-Object { '"' + $_.Replace('"','\"') + '"' }) -join ' '
-    $process = Start-Process -FilePath $Emulator -ArgumentList $quoted -WorkingDirectory $run -PassThru
+    if ($env:SATURN_ISOLATED_QA) {
+        $launch = New-Object System.Diagnostics.ProcessStartInfo
+        $launch.FileName = $Emulator
+        $launch.Arguments = $quoted
+        $launch.WorkingDirectory = $run
+        $launch.UseShellExecute = $false
+        $launch.CreateNoWindow = $true
+        $process = [System.Diagnostics.Process]::Start($launch)
+    } else {
+        $process = Start-Process -FilePath $Emulator -ArgumentList $quoted -WorkingDirectory $run -PassThru
+    }
     $deadline = (Get-Date).AddSeconds(20)
     do {
         Assert-Running
         $process.Refresh()
-        if ($process.MainWindowHandle -ne [IntPtr]::Zero) { break }
+        $gameWindow = [SaturnInput]::GameWindow($process.Id)
+        if ($gameWindow -ne [IntPtr]::Zero) { break }
         if ((Get-Date) -gt $deadline) { throw 'Mednafen did not create a window within 20 seconds.' }
         Start-Sleep -Milliseconds 200
     } while ($true)
-    [void][SaturnInput]::SetForegroundWindow($process.MainWindowHandle)
+    if (!$env:SATURN_ISOLATED_QA) { [void][SaturnInput]::SetForegroundWindow($gameWindow) }
     Start-Sleep -Milliseconds 300
     foreach ($step in $steps) {
         if ($step.wait_ms) { Wait-Emulation ([int]$step.wait_ms) }
@@ -181,7 +214,7 @@ try {
         if (!$process.WaitForExit(3000)) { $process.Kill(); $process.WaitForExit() }
     }
     $env:MEDNAFEN_HOME = $oldHome
-    if ($previousWindow -ne [IntPtr]::Zero) { [void][SaturnInput]::SetForegroundWindow($previousWindow) }
+    if (!$env:SATURN_ISOLATED_QA -and $previousWindow -ne [IntPtr]::Zero) { [void][SaturnInput]::SetForegroundWindow($previousWindow) }
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $run 'report.json') -Encoding UTF8
     $report | ConvertTo-Json -Depth 6
 }
