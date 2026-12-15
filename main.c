@@ -6,20 +6,21 @@
 #include "expedition.h"
 #include "tactics.h"
 #include "terrain_store.h"
+#include "transit.h"
 void musicInit(void), musicPlay(int), musicTick(void);
 char *saveMatch(void);
 int loadMatch(void);
 char *saveLog(void);
 void loadLog(void);
 
-enum Screen { TITLE, FLEET, CHART, BRIDGE, FLIGHT, LANDING, BRIEF, CINEMA, FIELD, LOADOUT, COMMAND, WORKS, RESULT, EXPEDITION };
+enum Screen { TITLE, FLEET, CHART, BRIDGE, FLIGHT, LANDING, BRIEF, CINEMA, FIELD, LOADOUT, COMMAND, WORKS, RESULT, EXPEDITION, SURVEY };
 /* Shoulder stops frame the full defensive column between the two HUD bands. */
 enum { HOME_VIEW=78, RIVAL_VIEW=506, BASE_VIEW_V=80 };
 static enum Screen screen;
 static int race, locale, choice, skirmish, column, row, kind, destination, shoulderFrames;
 static int rival;
 static int node, dock, travel, variant, moving = -1, dirtyLog;
-static int manual, reel, reelPreview;
+static int manual, reel, reelPreview, skipSurvey, scorePending;
 static int previousKind, previousVariant;
 static int armoryView, armoryHeading, dossierDirty;
 static int reveal;
@@ -262,6 +263,8 @@ static void beginLanding(void) {
 static void beginFlight(void) {
     travel=0;
     art(ART_PHASE+race);
+    requestSurface(race*PORTS+node);
+    scorePending=1;
     change(FLIGHT);
 }
 static void startReel(int scene, int preview) {
@@ -269,6 +272,16 @@ static void startReel(int scene, int preview) {
     art(scene?6:race?9+race:5);
     change(CINEMA);
     playFx(scene?SFX_CONFIRM:SFX_LATCH+race*2);
+}
+static void afterSurvey(void) {
+    if (dock==node) beginLanding();
+    else if (node==0 || node==5 || node==BLACK_IRIS) startReel(0,0);
+    else {
+        travel=0;
+        art(ART_BRIDGE+race);
+        change(BRIDGE);
+    }
+    lensRelease();
 }
 static void deployOperation(void) {
     /* The operation was prepared before the terrain approach. */
@@ -342,19 +355,39 @@ static void control(Uint16 down, Uint16 press) {
         else if (press & PER_DGT_TX) toggleGuide();
         else if (press & (PER_DGT_TA | PER_DGT_ST)) {
             if (!portOpen(race, node)) message = "Signal locked / finish prior chapter";
-            else if (dock == node) beginLanding();
-            else if (node==0 || node==5 || node==BLACK_IRIS) startReel(0,0);
             else {
-                travel=0;
-                art(7+race);
-                change(BRIDGE);
+                travel=skipSurvey=0;
+                scorePending=1;
+                lensBegin(race,node);
+                change(SURVEY);
+                playFx(SFX_JUMP);
             }
+        }
+    } else if (screen == SURVEY) {
+        int ready=lensReady();
+        if (press&PER_DGT_ST) skipSurvey=1;
+        if (press&PER_DGT_TB) skipSurvey=-1;
+        if (ready && scorePending) {
+            musicPlay(0);
+            scorePending=0;
+        }
+        if (ready && skipSurvey<0) {
+            lensCancel();
+            chart(0);
+        } else if (ready<0 || (ready>0 && (skipSurvey || travel>=LENS_DURATION-1)))
+            afterSurvey();
+        else if (travel<LENS_LOCK-1 || ready>0) {
+            if (++travel==LENS_LOCK) playFx(SFX_ASCENT);
         }
     } else if (screen == BRIDGE) {
         if (press & PER_DGT_ST) { if (travel<115) playFx(SFX_JUMP); beginFlight(); }
         else if (++travel>=BRIDGE_FRAMES) beginFlight();
         else if (travel==115) playFx(SFX_JUMP);
     } else if (screen == FLIGHT) {
+        if (scorePending && pageTick()>0) {
+            musicPlay(node==BLACK_IRIS?6:1+race);
+            scorePending=0;
+        }
         if (++travel >= FLIGHT_FRAMES || (press & PER_DGT_ST)) beginLanding();
     } else if (screen == LANDING) {
         if (++travel>=LANDING_FRAMES || (press & PER_DGT_ST)) {
@@ -382,7 +415,7 @@ static void control(Uint16 down, Uint16 press) {
                 if (!reel && (logbook.cleared[race] & (1<<BLACK_IRIS))) startReel(1,1);
                 else fleet();
             } else if (reel) chart(1);
-            else { travel=0; art(7+race); change(BRIDGE); }
+            else { travel=0; art(ART_BRIDGE+race); change(BRIDGE); }
         } else if (!reel && travel==SORTIE_RELEASE) playFx(SFX_IGNITION+race*2);
     } else if (screen == FIELD) {
         if (reveal) {
@@ -696,17 +729,19 @@ static void navigation(void) {
     static const char *const chartTitle[3]={"SURVEY CHART","CROWN ATLAS","SONG MAP"};
     int flying=screen==FLIGHT;
     plotRoute(race,dock,node,flying?travel:-1,frame);
-    mast(campaignName[race],flying?"IN TRANSIT":chartTitle[race]);
+    if (!flying) mast(campaignName[race],chartTitle[race]);
     if (flying) {
         static const char *const drive[3][3]={
             {"Coils primed","Induction transit","Beacon acquired"},
             {"Gate attuned","Prism transit","Beacon resolved"},
             {"Throat opens","Veinfold transit","Signal received"}};
         int beat=travel<24?0:travel<84?1:2;
-        box(7,175,306,45);
-        left(18,182,179,UI_TITLE,dispatches[race][node].call);
-        right(201,183,100,UI_LABEL,drive[race][beat]);
-        cockpitKey(93,198,134,17,"Start / Skip approach");
+        filmMatte(travel,FLIGHT_FRAMES);
+        left(12,6,191,UI_TITLE,dispatches[race][node].call);
+        right(205,7,103,UI_LABEL,"IN TRANSIT");
+        left(12,191,192,UI_LABEL,drive[race][beat]);
+        right(217,191,91,UI_HINT,"Start Skip");
+        left(12,206,296,UI_BODY,locales[theaterFor(race,node)]);
         return;
     }
     box(7,150,306,70);
@@ -882,13 +917,13 @@ static void flightDeck(void) {
         {"The ribs open / A new voice stirs","Breathe out / The clutch takes flight","Mother listens / The brood answers"}};
     int beat=travel<SORTIE_RELEASE?0:travel<SORTIE_CLEAR?1:2;
     cinematic(race,reel,(unsigned)travel);
-    box(0,0,320,23);box(0,187,320,37);
-    box(210,3,104,17);
-    uiCaption(5,0,200,23,UI_TITLE,reel?"Black Iris extraction":carrierName[race]);
-    uiCaption(214,3,96,17,UI_LABEL,reel?"RECOVERY":heading[race][beat]);
-    left(12,194,192,UI_VALUE,fleetName[race]);right(219,194,88,UI_HINT,"Start to skip");
-    left(12,209,295,UI_BODY,reel?(travel<65?"Iris fracture / Hold your heading":
-         "Clear of debris / Signal restored"):call[race][beat]);
+    filmMatte(travel,reel?CINE_FRAMES:SORTIE_FRAMES);
+    left(12,6,191,UI_TITLE,reel?"Black Iris":carrierName[race]);
+    right(205,7,103,UI_LABEL,reel?(travel<65?"COLLAPSE":"EXTRACTION"):heading[race][beat]);
+    left(12,191,192,UI_LABEL,fleetName[race]);
+    right(217,191,91,UI_HINT,"Start Skip");
+    left(12,206,296,UI_BODY,reel?(travel<65?"The ring is coming apart. Hold your heading.":
+         "We are clear. All signals restored."):call[race][beat]);
 }
 static void bridgeDeck(void) {
     static const char *const calls[3][3]={
@@ -896,15 +931,20 @@ static void bridgeDeck(void) {
         {"Helm / Align the votive","Drive / Crown attuning","Ignition / The gate answers"},
         {"Helm / Find the living seam","Drive / The chorus gathers","Ignition / Breathe together"}};
     int beat=travel<50?0:travel<115?1:2;
+    int lift=travel<32?travel:32;
+    int shrink=travel<94?0:travel-94;
+    if (shrink<24) lensCabin((38+lift*2)*(24-shrink)/24,travel*15/118);
+    int light=bound(travel-114,0,34);
+    slColOffsetAUse(NBG1ON);
+    slColOffsetA(race==1?light*3:light,race==1?light*2:light*3,race==2?light*2:light*4);
+    slColOffsetOn(NBG1ON);
     transitBridge(race,(unsigned)travel);
-    if (!travel) bridgeInstruments(race);
-    crewPortrait(race,0,42,65,travel>=35);
-    crewPortrait(race,1,214,65,travel>=55);
-    box(0,0,320,23);
-    uiCaption(8,0,304,23,UI_TITLE,fleetName[race]);
-    box(0,184,320,40);
-    left(12,190,296,UI_BODY,calls[race][beat]);
-    right(160,207,148,UI_HINT,"Start / Skip bridge");
+    filmMatte(travel,BRIDGE_FRAMES);
+    left(12,6,191,UI_TITLE,fleetName[race]);
+    right(205,7,103,UI_LABEL,"BRIDGE");
+    left(12,191,192,UI_LABEL,captain[race]);
+    right(217,191,91,UI_HINT,"Start Skip");
+    left(12,206,296,UI_BODY,calls[race][beat]);
 }
 static void drawReveal(void) {
     static int active;
@@ -925,15 +965,27 @@ static void draw(void) {
         openingPatrol(frame);
         cockpitKey(105,191,110,22,"Press Start");break;
     case FLEET: registry();break;
+    case SURVEY:
+        lensDraw(travel,frame);
+        filmMatte(travel,LENS_DURATION);
+        left(12,6,196,UI_TITLE,dispatches[race][node].call);
+        right(212,7,96,UI_LABEL,skipSurvey<0?"RETURNING":
+              travel<LENS_LOCK?"ACQUIRING":"ORBITAL LOCK");
+        left(12,191,177,UI_LABEL,locales[theaterFor(race,node)]);
+        right(193,191,115,UI_HINT,"B Chart   Start Skip");
+        left(12,206,296,UI_BODY,dispatches[race][node].dispatch);
+        break;
     case BRIDGE: bridgeDeck();break;
     case CHART: case FLIGHT: navigation();break;
     case LANDING:
         arena(frame);
         transitLanding(race,90,FIELD_WIDTH/2,(unsigned)travel);
-        box(0,0,320,23);
-        uiCaption(8,0,304,23,UI_TITLE,dispatches[race][node].call);
-        box(0,200,320,24);
-        right(150,207,158,UI_HINT,"Start / Skip landing");
+        filmMatte(travel,LANDING_FRAMES);
+        left(12,6,191,UI_TITLE,locales[theaterFor(race,node)]);
+        right(205,7,103,UI_LABEL,travel<100?"DESCENT":"TOUCHDOWN");
+        left(12,191,192,UI_LABEL,dispatches[race][node].call);
+        right(217,191,91,UI_HINT,"Start Skip");
+        left(12,206,296,UI_BODY,terrainNote[theaterFor(race,node)]);
         break;
     case BRIEF:
         landedWorld();

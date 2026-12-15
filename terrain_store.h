@@ -4,6 +4,7 @@
 /* Call before starting music. Returns nonzero only after the full disc file
    is resident; repeated calls return the first result without disc access. */
 int terrainStoreInit(void);
+const unsigned int *orbitalMatte(void);
 /* Returns the resident race record (36 coordinate bytes followed by its LZ
    plate payload), or null for an invalid race or terrain load failure. */
 const unsigned char *campaignAtlas(int race);
@@ -12,6 +13,9 @@ const unsigned char *campaignAtlas(int race);
 enum { FIELD_BASE=0x00280000, FIELD_SECTORS=132, FIELD_SITES=36,
        FIELD_RECORD=FIELD_SECTORS*2048, FIELD_META=8192 };
 #define FIELD_DATA ((const unsigned char *)FIELD_BASE)
+void requestObject(int race,int port);
+void requestSurface(int site);
+int pageTick(void);
 int surfaceLoad(int site,int biome);
 
 /* Big-endian CD directory; each record describes a native 4bpp crop. */

@@ -10,7 +10,7 @@ function Invoke-Flight([string]$id) {
             if ($LASTEXITCODE) { throw 'Unable to read the current transit scene' }
             if ([int]$scene -eq 6) { return }
             if ([int]$scene -eq 2) { Press-Key 'A' }
-            elseif ([int]$scene -in 3,4,5,7) { Press-Key 'START' }
+            elseif ([int]$scene -in 3,4,5,7,14) { Press-Key 'START' }
             else { throw "Unexpected scene $scene before arrival" }
         }
         throw 'Briefing was not reached'

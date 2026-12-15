@@ -14,8 +14,11 @@ $atlas=[IO.File]::ReadAllBytes('assets/route-atlas.bin')
 if($atlas.Length -lt (12+3*(36+512+1)) -or $atlas.Length -gt 0x3e000) {
     throw 'Campaign atlas outside the low-RAM reservation'
 }
-[IO.File]::WriteAllBytes('build/disc/TERRAIN.BIN',$atlas)
-$header="#define TERRAIN_ATLAS_OFFSET 0`n#define TERRAIN_ATLAS_BYTES $($atlas.Length)`n#define TERRAIN_BYTES $($atlas.Length)`n"
+$orbit=[IO.File]::ReadAllBytes('assets/solstice-orbit.bin')
+$resident=[byte[]]($atlas+$orbit)
+if(($atlas.Length -band 3) -ne 0 -or $resident.Length -gt 0x3e000) { throw 'Atlas and orbit bank placement' }
+[IO.File]::WriteAllBytes('build/disc/TERRAIN.BIN',$resident)
+$header="#define TERRAIN_ATLAS_OFFSET 0`n#define TERRAIN_ATLAS_BYTES $($atlas.Length)`n#define TERRAIN_BYTES $($resident.Length)`n"
 $fields=Get-Item -LiteralPath 'assets/solstice-fields.bin'
 if($fields.Length -ne 36*132*2048){ throw 'Incomplete surface bank' }
 Copy-Item -LiteralPath $fields.FullName -Destination 'build/disc/FIELDS.BIN' -Force

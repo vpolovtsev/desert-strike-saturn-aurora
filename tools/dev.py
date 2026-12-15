@@ -153,6 +153,12 @@ class Project:
         offset = address("fieldCuts") - start
         require(offset >= 0 and program[offset:offset+len(cuts)] == cuts,
                 "Linked fieldCuts differs from the current directory; rebuild the Saturn program")
+        for symbol, filename in (("solsticeDecks", "solstice-decks.bin"),
+                                 ("solsticePilots", "solstice-pilots.bin")):
+            offset = address(symbol) - start
+            source = self.path("assets/" + filename).read_bytes()
+            require(offset >= 0 and offset % 4 == 0 and program[offset:offset+len(source)] == source,
+                    f"Misaligned or stale {symbol} in linked 0.bin")
         banks = check_layout(cuts, self.path("assets/bearings.bin").read_bytes())
         image = artifacts["iso"].read_bytes()
         require(program in image, "ISO does not contain linked 0.bin")

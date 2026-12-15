@@ -954,6 +954,30 @@ def quantize(frames):
     return clut, pixels
 
 
+def deep_sky(fleet,port):
+    """A separate, gently moving backdrop fits in the metadata sectors."""
+    seed=37+fleet*17+port
+    y,x=np.mgrid[:88,:160]
+    a=x-82
+    b=y-45
+    n=turbulence(x,y,21,seed,6)
+    mist=turbulence(x+8*n,y-11*n,11,seed+73,5)
+    d=b+a*(.32 if fleet!=1 else -.37)+n*14+sin(port*2.2)*11
+    haze=sat((n+.75)*.55+.41*mist)*np.exp(-(d/17)**2)
+    bright=np.exp(-np.abs(d)*.18)*sat(mist+.36)*.68
+    mix=.39*sat(n)+.9*haze+bright
+    grain=np.random.default_rng(seed).uniform(-.25,.25,x.shape)
+    density=np.minimum(15,np.maximum(1,1.7+mix*9.1+grain)).astype('u1')
+    # Protect zero even at the silhouette of the dark rifts.
+    edge=((176,110,69),(128,105,200),(61,152,153))[fleet]
+    m=np.linspace(0,1,16)[:,None]**1.47
+    colors=(1-m)*(4,7,21)+m*edge
+    colors+=np.sqrt(m)*(1-m)*np.array(((14,45,59),(21,28,65),(4,52,30))[fleet])
+    r,g,b=np.rint(colors/8).astype('u2').T
+    lut=0x8000|r|(g<<5)|(b<<10)
+    return lut.astype('>u2').tobytes()+((density[:,::2]<<4)|density[:,1::2]).tobytes()
+
+
 def sequence(fleet, port):
     frames = []
     for pose in range(POSES):
@@ -968,6 +992,7 @@ def sequence(fleet, port):
     record = bytearray(HEAD)
     pack_into('>4sBBBB', record, 0, b'OBJ1', fleet, port, FIX[fleet][port][2], 0)
     record[32:544] = clut.tobytes()
+    record[544:7616] = deep_sky(fleet,port)
     record.extend(pixels.tobytes())
     if len(record) != STRIDE:
         raise ValueError('Invalid sector count')

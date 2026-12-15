@@ -16,9 +16,7 @@ static int reliefHeight(int x,int y) {
     int bottom=16*q[ix]+(q[nx]-q[ix])*fx;
     return (16*top+(bottom-top)*fy)>>11;
 }
-static int residentSite=-1;
 static void surfaceStage(int site,int biome) {
-    if (residentSite==site) return;
     if (!surfaceLoad(site,biome)) {
         /* A rejected data record must never supply heights or animation
            pointers. The same retry works after the disc is reseated. */
@@ -29,7 +27,6 @@ static void surfaceStage(int site,int biome) {
             do slSynch(); while (Smpc_Peripheral[0].data&PER_DGT_ST);
         } while (!surfaceLoad(site,biome));
     }
-    residentSite=site;
 }
 static void surfaceScroll(Point scroll) {
     slLineScrollTable1((void *)(CANYON_LINES+(scroll.v&1)*256));

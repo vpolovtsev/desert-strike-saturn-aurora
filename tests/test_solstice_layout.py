@@ -36,9 +36,22 @@ def body(race=0, port=0):
     data = bytearray(layout.HEADER)
     data[:7] = b"OBJ1" + bytes((race, port, FIXES[port][2]))
     data[34:544] = INK*255
+    data[544:576] = INK*16
+    data[576] = 16
     for i in range(16):
         data.extend(bytes([i+1]) + bytes(128*128-1))
     return data
+
+
+def mattes(rects, symbol=16):
+    # A one-symbol stream has the same initial and final rANS state.
+    data = bytearray(len(rects)*4)
+    freq = [0]*272
+    freq[symbol] = 1024
+    for j, (y, h) in enumerate(rects):
+        struct.pack_into(">I", data, j*4, len(data))
+        data.extend(struct.pack(">HH", y, h) + INK*256 + struct.pack(">272HI", *freq, 65536))
+    return bytes(data)
 
 
 def disc(files):
@@ -71,11 +84,16 @@ class SolsticeLayout(unittest.TestCase):
                   0,1,2, 1,2,0, 2,0,1, 0,1,2)
         fields = b"".join(field(i,b) for i,b in enumerate(biomes))
         objects = b"".join(body(*divmod(i,8)) for i in range(24))
-        image = disc({"FIELDS.BIN": fields, "TERRAIN.BIN": ATLAS+b"more", "OBJECTS.BIN": objects})
+        orbit = mattes([(20,169)]*4)
+        image = disc({"FIELDS.BIN": fields, "TERRAIN.BIN": ATLAS+orbit, "OBJECTS.BIN": objects})
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"assets").mkdir()
             (root/"assets/route-atlas.bin").write_bytes(ATLAS)
+            (root/"assets/solstice-orbit.bin").write_bytes(orbit)
+            (root/"assets/solstice-decks.bin").write_bytes(
+                mattes([(0,224)]+[(28,112)]*3+[(22,162)]*3))
+            (root/"assets/solstice-pilots.bin").write_bytes((INK*64 + bytes(52*68))*3)
             (root/"assets/solstice-fields.bin").write_bytes(fields)
             (root/"assets/solstice-objects.bin").write_bytes(objects)
             config = {"vdp1_ranges": [{"start": "0x11000", "size": 0x4b380}]}
@@ -83,7 +101,7 @@ class SolsticeLayout(unittest.TestCase):
             result = layout.check_solstice(root, image)
             self.assertEqual(result["approach_poses"], 384)
             self.assertEqual(result["low_ram_end"], "0x2c2000")
-            self.assertEqual(result["approach_vdp1_end"], "0x51000")
+            self.assertEqual(result["approach_vdp1_end"], "0x52d80")
             (root/"assets/solstice-fields.bin").write_bytes(fields[:-1]+b"\x02")
             with self.assertRaisesRegex(ValueError, "FIELDS.BIN: ISO differs"):
                 layout.check_solstice(root, image)
@@ -121,9 +139,27 @@ class SolsticeLayout(unittest.TestCase):
                 corrupt[offset] = value
                 layout._field(0, corrupt)
 
+    def test_mattes(self):
+        rects = [(0,224)]
+        data = mattes(rects)
+        layout._mattes(data, rects)
+        with self.assertRaisesRegex(ValueError, "predictor"):
+            layout._mattes(mattes(rects, 0), rects)
+        for offset, value, reason in (
+            (3, 6, "Misaligned"), (5, 1, "dimensions"), (8, 0, "RGB555"),
+            (4+516, 1, "frequency"), (-1, 2, "terminal"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                corrupt = bytearray(data)
+                corrupt[offset] = value
+                layout._mattes(corrupt, rects)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            layout._mattes(data[:-4] + bytes(4), rects)
+
     def test_object_record(self):
         for offset, value, reason in (
             (6, 16, "atlas"), (32, 128, "transparent"), (34, 0, "RGB555"),
+            (544, 0, "RGB555"), (576, 0, "sky"), (7616, 1, "overflow"),
             (8192, 0, "empty"), (8192+128*128, 1, "duplicate"),
         ):
             with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, reason):

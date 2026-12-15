@@ -12,18 +12,16 @@
   "work_area_limit": "0x060C0000",
   "vdp1_limit": "0x80000",
   "assets": {
-    "assets/title.lz": 51331,
+    "assets/solstice-decks.bin": 187964,
+    "assets/solstice-pilots.bin": 10992,
+    "assets/solstice-orbit.bin": 123760,
     "assets/solstice-fields.bin": 9732096,
     "assets/solstice-objects.bin": 6488064,
     "assets/solstice-air.bin": 27648,
     "assets/route-atlas.bin": 95472,
-    "assets/bridge-crew.bin": 12156,
-    "assets/bridge-consoles.bin": 9198,
     "assets/impact-basins.bin": 1178,
     "assets/sky-objects.bin": 8448,
     "assets/yard-materials.bin": 3904,
-    "assets/fleet-orbits.bin": 3887,
-    "assets/portrait-ports.lz": 55437,
     "assets/wing-frames.bin": 58722,
     "assets/field-cuts.bin": 1800,
     "assets/studio-views.bin": 69346,
@@ -39,9 +37,7 @@
     "assets/fort-motion.bin": 89416,
     "assets/neutral-motion.bin": 84144,
     "assets/field-fittings.lz": 1560,
-    "build/field-bank.lz": 7072,
-    "assets/slipway.lz": 27716,
-    "assets/iris.lz": 26755
+    "build/field-bank.lz": 7072
   },
   "vdp1_ranges": [
     {"name": "SGL command table and clearance", "start": "0x00000", "size": 69632},

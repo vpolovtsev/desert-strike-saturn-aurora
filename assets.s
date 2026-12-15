@@ -1,8 +1,12 @@
 .section .rodata
     .align 2
-    .global _titlePlate
-_titlePlate:
-    .incbin "assets/title.lz"
+    .global _solsticeDecks
+_solsticeDecks:
+    .incbin "assets/solstice-decks.bin"
+    .align 2
+    .global _solsticePilots
+_solsticePilots:
+    .incbin "assets/solstice-pilots.bin"
     .align 2
     .global _wingFrames
 _wingFrames:
@@ -32,14 +36,6 @@ _fieldFittings:
 _fieldSheets:
     .incbin "build/field-bank.lz"
     .align 2
-    .global _slipwayPlate
-_slipwayPlate:
-    .incbin "assets/slipway.lz"
-    .align 2
-    .global _irisPlate
-_irisPlate:
-    .incbin "assets/iris.lz"
-    .align 2
     .global _weatherArt
 _weatherArt:
     .incbin "assets/solstice-air.bin"
@@ -48,17 +44,9 @@ _weatherArt:
 _skyObjects:
     .incbin "assets/sky-objects.bin"
     .align 2
-    .global _portraitPorts
-_portraitPorts:
-    .incbin "assets/portrait-ports.lz"
-    .align 2
     .global _yardMaterials
 _yardMaterials:
     .incbin "assets/yard-materials.bin"
-    .align 2
-    .global _fleetOrbits
-_fleetOrbits:
-    .incbin "assets/fleet-orbits.bin"
     .align 2
     .global _ordnanceAtlas
 _ordnanceAtlas:
@@ -79,11 +67,3 @@ _impactBasins:
     .global _prismPlates
 _prismPlates:
     .incbin "assets/prism-faces.bin"
-    .align 2
-    .global _bridgeCrew
-_bridgeCrew:
-    .incbin "assets/bridge-crew.bin"
-    .align 2
-    .global _bridgeConsoles
-_bridgeConsoles:
-    .incbin "assets/bridge-consoles.bin"

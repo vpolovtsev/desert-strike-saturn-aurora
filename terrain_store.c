@@ -7,7 +7,7 @@
 /* Terrain occupies the bottom of low work RAM. GFS retains its manager and
    directory pointers, so its aligned workspace lives in the last 8 KiB of
    this reservation for the rest of the program. Backup RAM begins at
-   0x00240000. One open handle is enough for the synchronous GFS_Load. */
+   0x00240000. One handle serves startup loads and the nonblocking scene stream. */
 enum { TERRAIN_CAPACITY = 0x3e000, DIRECTORY_ENTRIES = 64 };
 typedef struct {
     Uint32 manager[(GFS_WORK_SIZE(1) + 3) / 4];
@@ -81,16 +81,85 @@ const unsigned char *campaignAtlas(int race) {
     return (const unsigned char *)directory + directory[race];
 }
 
-static Sint32 fieldFile;
+const unsigned int *orbitalMatte(void) {
+    return (const unsigned int *)((const unsigned char *)TERRAIN_DATA+TERRAIN_ATLAS_BYTES);
+}
+
+/* Only one large read may own FIELD_DATA. The chart hand-off and jump
+   approach keep drawing while GFS services it. The synchronous path also
+   covers local matches, checkpoints and a skip before the first tick. */
+static Sint32 fieldFile,objectFile;
+static GfsHn stream;
+static int pending=-1,loaded=-1,streamAge;
 typedef char SurfaceFits[(FIELD_BASE+FIELD_RECORD==BEARING_BASE &&
     FIELD_RECORD-FIELD_META==1024*256)?1:-1];
-
+static int recordValid(int key) {
+    const Uint8 *p=FIELD_DATA;
+    if (key>=FIELD_SITES) {
+        int id=key-FIELD_SITES;
+        return *(const Uint32 *)p==0x4f424a31 && p[4]==id/8 && p[5]==id%8 &&
+               p[6]==campaignAtlas(id/8)[4*(id%8)+3];
+    }
+    return *(const Uint32 *)p==0x534f4c31 && p[4]==key && p[5]<3 && p[6]<=96;
+}
+static int endRead(int complete) {
+    if (stream) {
+        if (!complete) GFS_NwStop(stream);
+        GFS_Close(stream);
+        stream=0;
+    }
+    loaded=complete && recordValid(pending) ? pending : -1;
+    pending=-1;
+    return loaded<0 ? -1 : 1;
+}
+static void requestPage(int key) {
+    int object=key>=FIELD_SITES;
+    if (pending==key || loaded==key) return;
+    if (stream) endRead(0);
+    loaded=-1;
+    pending=key;
+    streamAge=0;
+    int index=object?key-FIELD_SITES:key;
+    musicDataCut();
+    stream=GFS_Open(object?objectFile:fieldFile);
+    if (!stream || GFS_Seek(stream,index*FIELD_SECTORS,GFS_SEEK_SET)<0 ||
+        GFS_NwFread(stream,FIELD_SECTORS,(void *)FIELD_DATA,FIELD_RECORD)<0)
+        endRead(0);
+}
+int pageTick(void) {
+    if (!stream) return loaded>=0?1:-1;
+    if (++streamAge>=900) return endRead(0);
+    /* The GFS state machine has separate request, transfer and completion
+       steps. Advance several per video field without waiting on the pickup. */
+    for (int j=0;j<4;j++) {
+        int result=GFS_NwExecOne(stream);
+        if (result<0 || result==GFS_SVR_ERROR) return endRead(0);
+        if (GFS_NwIsComplete(stream)) {
+            int index=pending>=FIELD_SITES?pending-FIELD_SITES:pending;
+            return endRead(GFS_Tell(stream)==(index+1)*FIELD_SECTORS);
+        }
+    }
+    return 0;
+}
+void requestObject(int race,int port) {
+    if ((unsigned)race<3 && (unsigned)port<8) requestPage(FIELD_SITES+race*8+port);
+}
+void requestSurface(int site) {
+    if ((unsigned)site<FIELD_SITES) requestPage(site);
+}
 int surfaceLoad(int site,int biome) {
     if ((unsigned)site>=FIELD_SITES || (unsigned)biome>=3) return 0;
-    musicDataCut();
-    if (GFS_Load(fieldFile,site*FIELD_SECTORS,(void *)FIELD_DATA,FIELD_RECORD)!=FIELD_RECORD) return 0;
-    return *(const Uint32 *)FIELD_DATA==0x534f4c31 &&
-           FIELD_DATA[4]==site && FIELD_DATA[5]==biome && FIELD_DATA[6]<=96;
+    if (pending==site)
+        while (!pageTick()) slSynch();
+    if (loaded!=site) {
+        if (stream) endRead(0);
+        musicDataCut();
+        loaded=-1;
+        if (GFS_Load(fieldFile,site*FIELD_SECTORS,(void *)FIELD_DATA,FIELD_RECORD)!=FIELD_RECORD ||
+            !recordValid(site)) return 0;
+        loaded=site;
+    }
+    return FIELD_DATA[5]==biome;
 }
 
 int terrainStoreInit(void) {
@@ -120,6 +189,10 @@ int terrainStoreInit(void) {
     if (fieldFile<0 || GFS_GetDirInfo(fieldFile,&info)!=GFS_ERR_OK ||
         (GFS_DIR_ATR(&info)&GFS_ATR_DIR) ||
         GFS_DIR_SIZE(&info)!=FIELD_SITES*FIELD_RECORD) return 0;
+    objectFile=GFS_NameToId((Sint8 *)"OBJECTS.BIN");
+    if (objectFile<0 || GFS_GetDirInfo(objectFile,&info)!=GFS_ERR_OK ||
+        (GFS_DIR_ATR(&info)&GFS_ATR_DIR) ||
+        GFS_DIR_SIZE(&info)!=24*FIELD_RECORD) return 0;
     result = 1;
     return 1;
 }

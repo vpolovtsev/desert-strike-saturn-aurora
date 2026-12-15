@@ -4,6 +4,7 @@
 #include "campaign.h"
 #include "tactics.h"
 #include "terrain_store.h"
+#include "transit.h"
 #define BASE_ART 0x6a000
 #define ROAD_ART 0x76000
 #define FORT_BYTES (32+3*56*48/2)
@@ -54,9 +55,45 @@ typedef char ChassisVramBounds[(CHASSIS_VRAM<LANDMARK_BASE &&
                                 SKY_BASE+SKY_COUNT*SKY_BYTES<=TURN_A) ? 1 : -1];
 typedef char SpecialistVramBounds[(PROP_A+3*PROP_BYTES<=SPECIALIST_VRAM &&
                                    SPECIALIST_VRAM+SPECIALIST_BYTES<=BASE_ART) ? 1 : -1];
-extern const unsigned char titlePlate[];
-extern const Uint32 portraitPorts[];
-extern const unsigned char slipwayPlate[], irisPlate[];
+extern const Uint32 solsticeDecks[];
+
+/* A 16-bit renormalized rANS stream with scanline predictors. All lookups
+   fit celScratch (4,064 bytes) once the outgoing HUD is covered. Never
+   fetch a dictionary through a VRAM port during these transitions. */
+typedef char MatteScratch[(sizeof(celScratch)>=2*(1024+272)+1024)?1:-1];
+static void matte(const Uint32 *bank,int id) {
+    static const short delta[16]={1,320,321,319,2,640,318,3,641,639,322,4,638,642,960,959};
+    const Uint16 *record=(const Uint16 *)((const Uint8 *)bank+bank[id]);
+    int top=record[0],end=top+record[1];
+    const Uint16 *palette=record+2,*count=palette+256,*src=count+272;
+    Uint32 state=((Uint32)src[0]<<16)|src[1];
+    src+=2;
+    Uint16 *symbol=celScratch,*base=symbol+1024;
+    Uint8 *history=(Uint8 *)(base+272);
+    volatile Uint16 *dst=(volatile Uint16 *)VDP2_VRAM_A0;
+    unsigned n=0;
+    for (int i=0;i<272;i++) {
+        base[i]=n;
+        unsigned limit=n+count[i];
+        while (n<limit) symbol[n++]=i;
+    }
+    n=0;
+    for (int y=0;y<224;y++,dst+=512) {
+        if (y<top || y>=end) {
+            volatile Uint32 *bar=(volatile Uint32 *)dst;
+            for (int x=0;x<160;x++) bar[x]=0x8c218c21;
+            continue;
+        }
+        for (int x=0;x<320;x++) {
+            unsigned j=state&1023,v=symbol[j];
+            state=count[v]*(state>>10)+j-base[v];
+            if (state<65536) state=(state<<16)|*src++;
+            unsigned index=v>=16?v-16:history[(n-delta[v])&1023];
+            history[n++&1023]=index;
+            dst[x]=palette[index];
+        }
+    }
+}
 static void unpackPlate(const unsigned char *data) {
     const Uint16 *colors=(const Uint16 *)data;
     const unsigned char *p=data+512;
@@ -77,9 +114,10 @@ static void unpackPlate(const unsigned char *data) {
             } else for (int i=0;i<n;i++) *dst++=colors[*p++];
             x+=n;
         }
+        for (int x=320;x<512;x++) *dst++=RGB(1,1,3);
     }
+    for (int x=224*512;x<256*512;x++) base[x]=RGB(1,1,3);
 }
-extern const Uint32 fleetOrbits[];
 /* NBG1 line scroll gives the canyon depth without disturbing the eclipse
    or moving the typography. The 15 immutable tables fit between the NBG0
    shutter name page and the back color in B1. Only the base register
@@ -103,34 +141,6 @@ static void canyonInstall(void) {
     canyonBank=7;
     slLineScrollTable1((void *)(CANYON_LINES+canyonBank*256));
     slLineScrollModeNbg1(lineHScroll|lineSZ1);
-}
-static void orbitPlate(int race) {
-    const Uint16 *inks=(const Uint16 *)fleetOrbits+race*16;
-    volatile Uint16 *v=(volatile Uint16 *)VDP2_VRAM_A0;
-    for (int y=0;y<224;y++) if (y<16 || y>=192)
-        for (int x=0;x<320;x++) v[y*512+x]=RGB(1,1,2);
-    for (int j=0;j<2;j++) {
-        unpackCel((const unsigned char *)fleetOrbits+fleetOrbits[16+race*2+j],celScratch,3520);
-        const unsigned char *tex=(const unsigned char *)celScratch;
-        for (int y=0;y<44;y++) {
-            volatile Uint16 *row=v+(16+j*88+y*2)*512;
-            for (int x=0;x<320;x+=4) {
-                int b=*tex++;Uint16 a=inks[b>>4],c=inks[b&15];
-                row[x]=row[x+1]=row[512+x]=row[513+x]=a;
-                row[x+2]=row[x+3]=row[514+x]=row[515+x]=c;
-            }
-        }
-    }
-    unsigned int rng=race?0x87024u:0x230311u;
-    for (int i=0;i<235;i++) {
-        rng=rng*1664525u+1013904223u;int x=1+((rng>>8)%318);
-        rng=rng*1664525u+1013904223u;int y=24+((rng>>12)%161);
-        volatile Uint16 *star=v+y*512+x;
-        if ((*star&31)>6 || ((*star>>5)&31)>5) continue;
-        int hot=5+(rng>>28);
-        *star=race?RGB(hot,hot-2,hot-1):RGB(hot-2,hot-1,hot);
-        if (hot==20) star[-1]=star[1]=star[-512]=star[512]=RGB(6,5,8);
-    }
 }
 const Uint16 accent[] = {RGB(30, 18, 7), RGB(13, 26, 30), RGB(16, 27, 10)};
 int camera, cameraV=WIDTH/2;
@@ -206,7 +216,9 @@ static void holdPicture(void) {
     slSynch();
     for (int y=0;y<224;y++) {
         volatile Uint16 *d=hud+y*512;
-        if (terrain) {
+        if (lensActive()) {
+            for (int x=0;x<320;x++) if (!d[x]) d[x]=RGB(1,1,3);
+        } else if (terrain) {
             const volatile Uint16 *line=src+((y+sy)&255)*512;
             int left=sx+((sy+y)>>1);
             for (int x=0;x<320;x++) if (!d[x]) {
@@ -233,7 +245,9 @@ static void holdPicture(void) {
     slPriorityNbg0(7);
     slSynch();   /* B0 is opaque before the first write to A0 */
 }
-static void installArt(int id,int land,int wasPhase) {
+static void installArt(int id,int land) {
+    slColOffsetOff(SPRON);
+    slZoomNbg1(65536,65536);
     slLineScrollModeNbg1(0);
     slScrPosNbg1(0,0);
     if (land) {
@@ -246,10 +260,8 @@ static void installArt(int id,int land,int wasPhase) {
     slIntFunction(0);
     /* A0 is hidden by the outgoing B0 picture (TV off only at boot). */
     slBitMapNbg1(COL_TYPE_32768,BM_512x256,(void *)VDP2_VRAM_A0);
-    {
-        slBMPaletteNbg1(0);
-        slColRAMOffsetNbg1(0);
-    }
+    slBMPaletteNbg1(0);
+    slColRAMOffsetNbg1(0);
     slPriorityNbg1(1);
     slPrioritySpr0(4);
     slPriorityNbg0(7);
@@ -269,7 +281,7 @@ static void installArt(int id,int land,int wasPhase) {
         unpackPlate(campaignAtlas(id-ART_CHART)+36);
         return;
     }
-    if (id==10 || id==11) { orbitPlate(id-10); return; }
+    if (id==10 || id==11) { matte(orbitalMatte(),id-9); return; }
     if (id>=ART_PHASE && id<ART_PHASE+3) {
         slBitMapNbg1(COL_TYPE_256,BM_512x256,(void *)VDP2_VRAM_A0);
         phaseMap(id-ART_PHASE,(volatile unsigned short *)VDP2_VRAM_A0);
@@ -280,25 +292,18 @@ static void installArt(int id,int land,int wasPhase) {
         slIntFunction(phaseTransferred);
         return;
     }
-    if (id>=7) {
-        unpackPlate((const unsigned char *)portraitPorts+portraitPorts[id-7]);
-        return;
-    }
-    if (id>=5) {
-        unpackPlate(id==5 ? slipwayPlate : irisPlate);
-        return;
-    }
-    unpackPlate(titlePlate);
-    if (id==0) canyonInstall();
+    if (id>=ART_BRIDGE) matte(solsticeDecks,4+id-ART_BRIDGE);
+    else if (id>=7) matte(solsticeDecks,1+id-7);
+    else if (id>=5) matte(orbitalMatte(),id==5?0:3);
+    else { matte(solsticeDecks,0); canyonInstall(); }
 }
 void art(int id) {
     int land=id>=1 && id<=3, boot=currentArt<0;
-    int wasPhase=currentArt>=ART_PHASE && currentArt<ART_PHASE+3;
     if (id==currentArt && (!land || visibleSite==fieldSite)) return;
 
     if (boot) { slTVOff(); slSynch(); revealArt=1; }
     else holdPicture();
-    installArt(id,land,wasPhase);
+    installArt(id,land);
 
     if (!boot) {
         slPriorityNbg0(0);  /* atomically uncover the complete incoming A0 */
@@ -550,6 +555,7 @@ static void pilotPalettes(int race) {
 }
 static const unsigned char *activeCuts;
 static int studyTurn=-1;
+void releaseFieldSheets(void) { activeCuts=0; }
 static const Uint16 *loadTurn(int turn,int words) {
     if (studyTurn!=turn) {
         const Uint32 *dir=(const Uint32 *)BEARING_DATA;

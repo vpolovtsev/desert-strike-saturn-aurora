@@ -168,12 +168,54 @@ def _object(index, record, radius):
     if record[32:34] != b"\0\0":
         raise ValueError(f"{label}: palette zero must be transparent")
     _inks(label, record[34:544])
+    _inks(label + " sky", record[544:576])
+    if not any(record[576:7616]) or any(record[7616:HEADER]):
+        raise ValueError(f"{label}: missing sky or overflow in object metadata")
     poses = set()
     for start in range(HEADER, RECORD, POSE):
         frame = bytes(record[start:start+POSE])
         if frame.count(0) == POSE or frame in poses:
             raise ValueError(f"{label}: empty or duplicate pose {len(poses)}")
         poses.add(frame)
+
+
+DIST = (1, 320, 321, 319, 2, 640, 318, 3, 641, 639, 322, 4, 638, 642, 960, 959)
+
+
+def _mattes(bank, expected):
+    """Exercise every predictor reference and renormalization on the SH-2."""
+    n = len(expected)
+    offsets = (*struct.unpack_from(f">{n}I", bank), len(bank))
+    if offsets[0] != 4*n or any(p % 4 for p in offsets):
+        raise ValueError("Misaligned scene directory")
+    for i, (start, stop) in enumerate(zip(offsets, offsets[1:])):
+        rec = bank[start:stop]
+        label = f"Scene {i}"
+        if stop > len(bank) or len(rec) < 1064 or struct.unpack_from(">HH", rec) != expected[i]:
+            raise ValueError(f"{label}: invalid dimensions or extent")
+        _inks(label, rec[4:516])
+        counts = struct.unpack_from(">272H", rec, 516)
+        if sum(counts) != 1024:
+            raise ValueError(f"{label}: invalid frequency table")
+        symbols, base = [], []
+        for token, frequency in enumerate(counts):
+            base.append(len(symbols))
+            symbols.extend([token]*frequency)
+        state = int.from_bytes(rec[1060:1064], "big")
+        src = 1064
+        for pixel in range(320*expected[i][1]):
+            j = state & 1023
+            v = symbols[j]
+            if v < 16 and pixel < DIST[v]:
+                raise ValueError(f"{label}: backwards predictor out of bounds")
+            state = counts[v]*(state >> 10)+j-base[v]
+            if state < 65536:
+                if src + 2 > len(rec):
+                    raise ValueError(f"{label}: truncated rANS code")
+                state = state << 16 | int.from_bytes(rec[src:src+2], "big")
+                src += 2
+        if state != 65536 or rec[src:] != bytes(-src % 4):
+            raise ValueError(f"{label}: invalid terminal state or padding")
 
 
 def check_solstice(root, image):
@@ -183,14 +225,29 @@ def check_solstice(root, image):
     menus = files.get("TERRAIN.BIN", b"")
     if not menus.startswith(atlas) or len(menus) > 0x3E000:
         raise ValueError("TERRAIN.BIN: stale atlas or exceeds resident allocation")
+    orbit = (root / "assets/solstice-orbit.bin").read_bytes()
+    if menus[len(atlas):] != orbit:
+        raise ValueError("TERRAIN.BIN: orbit bank differs from source")
+    _mattes(orbit, [(20,169)]*4)
+    _mattes((root / "assets/solstice-decks.bin").read_bytes(),
+            [(0,224)] + [(28,112)]*3 + [(22,162)]*3)
+    pilots = (root / "assets/solstice-pilots.bin").read_bytes()
+    size = 128 + 52*68
+    if len(pilots) != 3*size:
+        raise ValueError("Missing crew portrait")
+    for j in range(3):
+        _inks(f"Pilot {j}", pilots[j*size:j*size+128])
+        if max(pilots[j*size+128:(j+1)*size]) >= 64:
+            raise ValueError("Crew portrait palette overrun")
     radii = _atlas(atlas)
 
     low_end = 0x280000 + RECORD
     vdp1_end = 0x11000 + POSES*POSE
+    sky_end = vdp1_end + 32 + 160*88//2 + 15*32
     ranges = json.loads((root / "saturn-dev.json").read_text(encoding="utf-8"))["vdp1_ranges"]
     if low_end > 0x2C2000 or RECORD-HEADER != POSES*POSE or POSES*POSE != 1024*256:
         raise ValueError("Solstice shared record would overlap the turn bank")
-    if not any(int(r["start"], 0) == 0x11000 and 0x11000 + r["size"] >= vdp1_end
+    if not any(int(r["start"], 0) == 0x11000 and 0x11000 + r["size"] >= sky_end
                for r in ranges):
         raise ValueError("Approach animation exceeds the VDP1 chassis slot")
 
@@ -210,4 +267,4 @@ def check_solstice(root, image):
     return {"charts": 3, "fields": 36, "destinations": len(radii),
             "approach_poses": len(radii)*POSES, "resident_bytes": len(menus),
             "record_bytes": RECORD, "low_ram_end": hex(low_end),
-            "approach_vdp1_end": hex(vdp1_end)}
+            "approach_vdp1_end": hex(sky_end), "mattes": 11, "pilots": 3}

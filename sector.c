@@ -1083,60 +1083,35 @@ void cinematic(int race,int scene,unsigned tick) {
     }
 }
 
-/* Station portraits flank a projected navigation instrument. */
-static void transitPoly(int x,int y,int u,int v,int w,int z,int a,int b,int col,int depth) {
-    face((Vertex){x,y,0},(Vertex){u,v,0},(Vertex){w,z,0},(Vertex){a,b,0},col,depth);
-}
+/* The central window spans the three paintings' common clear aperture.
+   Each star uses one radial path. It grows a tail as the drive charges.
+   Far halves of the two orbital sweeps sort behind the live globe. */
 void transitBridge(int race,unsigned tick) {
-    static const Uint16 uniform[]={RGB(11,17,19),RGB(18,13,20),RGB(10,18,15)};
-    static const Uint16 trim[]={RGB(27,19,8),RGB(28,23,13),RGB(17,28,17)};
-    int charge=cineClamp((int)tick-30,0,85), pulse=(int)(tick/5)%6;
-    int radius=25-charge/9, phase=(int)tick*45;
-    /* Planet, orbit and ship vector sit between the two real crew stations. */
-    for (int i=0;i<16;i++) {
-        int a=i*512, b=(i+1)*512;
-        int x=160+shipSin(a+2048)*radius/256;
-        int y=90+shipSin(a)*radius/512;
-        int u=160+shipSin(b+2048)*radius/256;
-        int v=90+shipSin(b)*radius/512;
-        stroke(x,y,u,v,trim[race],174);
+    static const Uint16 base[3]={RGB(5,14,18),RGB(14,10,19),RGB(4,15,13)};
+    static const Uint16 tint[3]={RGB(14,30,31),RGB(31,25,13),RGB(12,31,20)};
+    int t=(int)tick, charge=cineClamp(t-75,0,70);
+    unsigned seed=221+race;
+    for (int i=0;i<84;i++) {
+        seed=seed*1664525u+1013904223u;
+        int a=seed>>19, q=((seed>>7)+t*(1+(i&1))+charge*charge/6)&255;
+        int dx=shipSin(a+2048), dy=shipSin(a);
+        int r=10+((q*q*57)>>16);
+        int u=r-1-((r*(charge+5))>>8);
+        int x=160+((dx*r)>>8), y=100+((dy*r*3)>>10);
+        if (x<96 || x>222) continue;
+        stroke(x,y,160+((dx*u)>>8),100+((dy*u*3)>>10),
+               q>170 && (i%4)==1?tint[race]:base[race],452);
     }
-    stroke(160-radius-7,90,160+radius+7,90,uniform[race],175);
-    stroke(160,90-radius/2-7,160,90+radius/2+7,uniform[race],175);
-    for (int i=0;i<3;i++) {
-        int a=phase+i*2730;
-        int x=160+shipSin(a+2048)*(radius+8)/256;
-        int y=90+shipSin(a)*(radius+8)/512;
-        stroke(x-2,y,x+2,y,trim[race],173);
-    }
-    stroke(150,101,160,77,trim[race],172);
-    stroke(160,77,170,101,trim[race],172);
-    stroke(150,101,160,97,trim[race],172);
-    stroke(160,97,170,101,trim[race],172);
-    /* Converging window streaks intensify with the common drive charge. */
-    for (int i=0;i<8;i++) {
-        int x=111+(i*37+(int)tick*(1+charge/28))%98;
-        int y=43+(i*23+(int)tick*(1+charge/42))%25;
-        int dx=(x-160)*(4+charge/10)/64;
-        int dy=(y-88)*(4+charge/10)/64;
-        stroke(x,y,x-dx,y-dy,trim[race],192);
-    }
-    transitPoly(14,135,306,135,320,181,0,181,uniform[race],160);
-    transitPoly(36,137,284,137,299,158,21,158,RGB(3,8,10),155);
-    for (int i=0;i<12;i++) {
-        int x=42+i*20;
-        transitPoly(x,143,x+12,143,x+12,147,x,147,
-                    i<pulse+6?trim[race]:uniform[race],150);
-    }
-    for (int i=0;i<3;i++) {
-        int x=54+i*86;
-        stroke(x,153,x+24,153,trim[race],149);
-        stroke(x+12,150,x+12,157,trim[race],149);
-    }
-    if (tick>115) {
-        int n=(tick-115)*3;
-        if (n>92) n=92;
-        transitPoly(160-n,35,160+n,35,160+n,38,160-n,38,trim[race],148);
+    if (t>=119) return;
+    int orbit=15+(ease(t,36)*39>>8)-(ease(t-95,24)*48>>8);
+    for (int r=0;r<2;r++) for (int i=0;i<32;i++) {
+        int a=(i*256+(r?-t:t)*22)&8191;
+        int q=a+216;
+        int x=orbit*shipSin(a+2048)>>8, u=orbit*shipSin(q+2048)>>8;
+        int y=(orbit*shipSin(a)>>10)+(r?x:-x)/3;
+        int v=(orbit*shipSin(q)>>10)+(r?u:-u)/3;
+        stroke(160+x,100+y,160+u,100+v,i%8?base[race]:tint[race],a<4096?238:386);
+        if (i==16) glint(160+x,100+y,2,tint[race],a<4096?235:385);
     }
 }
 /* Invert the isometric projection for a point in the hull's rotating
