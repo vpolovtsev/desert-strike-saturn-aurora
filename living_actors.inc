@@ -12,58 +12,12 @@ static int livingScale(int value,int amplitude) {
     return n<0 ? -((-n+8)/16) : (n+8)/16;
 }
 
-/* Cached once after fieldFurniture has installed its CLUTs. */
-static Uint16 livingUnitPigment[2][3][KINDS][2];
-static Uint16 livingElitePigment[3];
 static const unsigned char livingLift[3][KINDS]={
     {3,1,1,3,1}, {2,2,2,2,2}, {2,2,1,4,2}
 };
 static const unsigned char livingSkew[3][KINDS]={
     {2,1,1,2,1}, {1,2,1,2,1}, {1,2,1,3,2}
 };
-static Uint16 livingInk(const volatile Uint16 *p,int target) {
-    Uint16 best=p[1];
-    int distance=1000;
-    for (int n=1;n<16;n++) {
-        Uint16 c=p[n];
-        int light=(c&31)+((c>>5)&31)+((c>>10)&31);
-        int d=light-target;
-        if (d<0) d=-d;
-        if (d<distance) { distance=d; best=c; }
-    }
-    return best;
-}
-
-/* Call after fieldFurniture(), including on the activeCuts early-return path.
-   Normal, specialist and elite palettes are already available in work/ROM;
-   rival and fort palettes are read once, never during actor submission. */
-static void livingPrepare(void) {
-    static int ready;
-    if (ready) return;
-    for (int race=0;race<3;race++) {
-        livingElitePigment[race]=livingInk(acePalette(race),52);
-        for (int k=0;k<KINDS;k++) for (int variant=0;variant<2;variant++) {
-            int idx=chassisIndex(race,k);
-            const volatile Uint16 *rival=(const volatile Uint16 *)
-                (SpriteVRAM+RIVAL_CLUT_BASE+(idx*2+variant)*32);
-            livingUnitPigment[0][race][k][variant]=
-                livingInk(unitPalette(race,k,variant),52);
-            livingUnitPigment[1][race][k][variant]=livingInk(rival,52);
-        }
-    }
-    ready=1;
-}
-static Uint16 livingBodyInk(const SPRITE *base,int race,int k) {
-    int idx=chassisIndex(race,k),clut=base->COLR;
-    int rival=clut>=RIVAL_CLUT_BASE/8 && clut<RIVAL_CLUT_END/8;
-    int variant=rival
-        ? clut==(RIVAL_CLUT_BASE+(idx*2+1)*32)/8
-        : clut==(SPECIALIST_VRAM+idx*32)/8;
-    if (clut==(ELITE_CLUT_BASE+race*32)/8)
-        return livingElitePigment[race];
-    return livingUnitPigment[rival][race][k][variant];
-}
-
 /* Re-address the original pose, not a copied or repacked image. Each half
    keeps PMOD/COLR/flip; an even split makes the lower source eight-byte
    aligned even when the width is an odd number of eight-pixel cells. */
@@ -96,47 +50,4 @@ static void restingBody(const SPRITE *base,int race,int k,int side,int i,
     lower.XD=x;         lower.YD=y+height-1;
     slSetSprite(&upper,depth*65536);
     slSetSprite(&lower,depth*65536);
-}
-
-/* One jointed counterweight, piston or feeler per body. It rotates about its
-   attachment rather than blinking between two drawn poses. Coordinates are
-   in the cel's cropped rectangle, reflected about its centre when flipped.
-   state: 0 idle, 1 gait, 2 discharge/recovery. */
-static void livingUnit(const SPRITE *base,int race,int k,int side,int i,
-                       unsigned frame,int depth,int state) {
-    int width=((base->SIZE>>8)&63)*8, height=base->SIZE&255;
-    unsigned phase=(frame+(unsigned)(i*11+k*7+side*23+race*13))&63;
-    int s=livingSin[phase>>1], c=livingSin[((phase+16)&63)>>1];
-    int mirror=(base->CTRL&0x10)?-1:1;
-    int x=base->XA+160+width/2, y=base->YA+112+height/3;
-    int dx,dy,thick;
-    if (state==0) {
-        int topX=livingScale(c,livingSkew[race][k]);
-        int seamX=livingScale(s,1);
-        int topY=livingScale(s,livingLift[race][k]);
-        int seamY=livingScale(s,1);
-        /* Eleven sixteenths approximates the attachment's two-thirds
-           position without dividing by the cropped cel height. */
-        x+=mirror*(topX+livingScale(seamX-topX,11));
-        y-=topY+livingScale(seamY-topY,11);
-    }
-    if (race==0) {
-        /* Instrument arm on aircraft; short shock piston on the rigs. */
-        dx=3+livingScale(s,(k==0||k==3)?3:1);
-        dy=-2+livingScale(c,(k==0||k==3)?2:1);
-        thick=1;
-    } else if (race==1) {
-        /* Gilt suspended counterweight travels across its support. */
-        dx=3+livingScale(s,2); dy=-2+livingScale(c,2); thick=1;
-    } else {
-        /* Tapered feeler, especially mobile on the nurse's wing. */
-        dx=3+livingScale(s,k==3?3:2);
-        dy=-3+livingScale(c,k==3?3:2); thick=1;
-    }
-    if (state==1) { dx+=livingScale(s,1); dy+=livingScale(c,1); }
-    if (state==2) { dx+=2; dy-=2; }
-    dx*=mirror;
-    Point a={x,y},b={x+dx,y+dy},c1={x+dx,y+dy+thick},
-          d={x,y+thick+1};
-    quad(a,b,c1,d,livingBodyInk(base,race,k),depth-1);
 }

@@ -4,6 +4,8 @@
 #include "garrison_pads.inc"
 Match game;
 unsigned char pursuing[2][MAX_UNITS];
+unsigned char harpLinks[2][MAX_UNITS][2];
+unsigned char barrierDelay[2][MAX_UNITS];
 char *factions[] = {"Meridian Union", "Aurelian Court", "Marrow Choir"};
 char *locales[] = {"Copper Mesa", "The Gilded Vault", "Suture Fen"};
 const Unit units[3][KINDS] = {
@@ -291,6 +293,16 @@ int refitFee(int race, const Slot *from, int kind, int variant) {
                      unitCost(race, from->kind, from->variant);
     return 2 + (difference > 0 ? difference : 0);
 }
+int openingShield(int race,int kind,int variant) {
+    if (race==1 && kind==0) return variant?8:4;
+    /* Free skirmish only. Protect the Fang during its approach and let
+       the slow Bombard survive light fire without raising its hull. */
+    if (game.mission==-1 && !stormMode()) {
+        if (race==1 && kind==4) return 4;
+        if (race==2 && kind==2 && variant) return 2;
+    }
+    return 0;
+}
 static void deploy(void) {
     for (int i = 0; i < MAX_UNITS; i++) game.orderU[i] = game.orderV[i] = 0;
     for (int s = 0; s < 2; s++) {
@@ -308,7 +320,7 @@ static void deploy(void) {
                 v.variant = slot.variant;
                 v.hp = fleetRatings(s, k, slot.variant).hull;
                 v.facing = s * 4;
-                v.shield = race == 1 && k == 0 ? (slot.variant ? 8 : 4) : 0;
+                v.shield = openingShield(race,k,slot.variant);
                 v.aim = v.position;
                 game.field[s][game.count[s]++] = v;
             }
@@ -436,7 +448,11 @@ void operation(int race, int locale, int defender, int mission, int kinds, int k
             game.fort[s][t].hp = 11 + 4 * t;
         }
         buy(s, 2, 1, 0);
-        buy(s, 1, 3, 0);
+        /* A split opening gives the two patrols room to turn. Keep
+           the Choir broods together and preserve all story formations. */
+        if (mission==-1 && game.race[s]!=2)
+            buy(s,3+game.race[s],6,0);
+        else buy(s,1,3,0);
     }
     /* The timed breach supplies an offensive reserve, not extra income. */
     if (mission == 4) game.credits[0] += 12;
@@ -483,6 +499,7 @@ void skirmishShop(int side) {
         {{{2,1},{2,0}}, {{0,1},{1,0}}, {{4,0},{1,1}}}
     };
     int own[KINDS] = {0}, threat[3] = {0}, enemy, race;
+    int storm=stormMode();
     if (side < 0 || side > 1 || game.mission != -1 || game.fighting) return;
     enemy = 1 - side;
     race = game.race[side];
@@ -527,7 +544,12 @@ void skirmishShop(int side) {
             score+=bonus[kit];
             if (score<=bestScore) continue;
             for (int x=0;x<COLUMNS && score>bestScore;x++) {
-                int col=(k==0 || k==1 || k==4)?COLUMNS-1-x:x;
+                /* The sprint needs a screen near its support. Stagger
+                   scouts and assault, then line, then ranged and repair.
+                   Wrap the scan so a full rank never strands a purchase. */
+                static const unsigned char rank[KINDS]={5,4,2,2,5};
+                int col=storm ? (rank[k]+COLUMNS-x)%COLUMNS :
+                        (k==0 || k==1 || k==4)?COLUMNS-1-x:x;
                 for (int y=0;y<ROWS;y++) {
                     int row=(game.wave*3+game.slots[side]*2+y*3)%ROWS;
                     if (!fitsCell(side,col,row,k)) continue;
@@ -593,6 +615,26 @@ static Point advance(Vehicle *v, Point goal) {
     }
     return p;
 }
+/* In skirmishes, peel a pursuing unit off a nearby friendly hull.
+   Only the minor step changes. The major step always closes on the
+   target, so a packed line cannot block the march. Consult the previous
+   positions and stagger checks over pairs of ticks for speed-2 walkers. */
+static int passAlly(int s, int i) {
+    const Vehicle *v=&game.field[s][i];
+    int side=0, limit=16;
+    for (int n=0;n<game.count[s];n++) {
+        const Vehicle *ally=&game.field[s][n];
+        if (i==n || ally->hp<=0) continue;
+        if (mag(v->position.u-ally->position.u)>=14) continue;
+        int dy=v->position.v-ally->position.v;
+        if (mag(dy)>=limit) continue;
+        limit=mag(dy);
+        /* Mirror the tie break for two coincident hulls on the far side. */
+        side=dy ? (dy<0?-1:1) : ((i<n)==s?-1:1);
+    }
+    if (v->position.v+side<0 || v->position.v+side>FIELD_WIDTH) return 0;
+    return side;
+}
 static int closest(int s, Point p) {
     int best = -1, dist = 0;
     for (int j = 0; j < game.count[s]; j++) {
@@ -614,6 +656,13 @@ static int hullGap(Point a,Point b,Point extent) {
     if (u<0) u=0;
     if (v<0) v=0;
     return u*u+v*v;
+}
+/* The hull and shield still resolve on this tick. For the visual ring
+   only, remember which of several shots will reach this target first. */
+static void impact(int side,int index,int *damage,int power,int ticks) {
+    if (!damage[index] || ticks<barrierDelay[side][index])
+        barrierDelay[side][index]=ticks;
+    damage[index]+=power;
 }
 static void hitUnit(int s,int i,int target,int *damage,int gap) {
     Vehicle *v = &game.field[s][i];
@@ -638,20 +687,29 @@ static void hitUnit(int s,int i,int target,int *damage,int gap) {
     if (game.locale == 0 && terrainAt(0, victim->position) &&
         stat(race, k, v->variant, 3) > 20 && power > 1)
         power--;
-    damage[target] += power;
+    impact(1-s,target,damage,power,k==3 || k==4 ? 0 : BOLT_TICKS);
     if (race == 0 && k == 0 && (v->volleys & 1))
         v->cooldown = 6;
     if ((race == 1 && k == 1) || (race == 2 && k == 2)) {
         int arcs = 0;
+        /* Skirmish formations now spread around each other. Keep a
+           second rank inside the Harp chain and Pod impact radius. */
+        int radius=game.mission==-1 ? (race==1?24:19) : (race==1?20:15);
         for (int j = 0; j < game.count[1 - s]; j++) {
             Vehicle *other = &game.field[1 - s][j];
             if (j == target || other->hp <= 0 ||
-                sq(v->aim, other->position) > (race == 1 ? 400 : 225))
+                sq(v->aim, other->position) > radius*radius)
                 continue;
             int splash=race==1 ? 3+v->variant : v->variant ? 2 : 4;
+            if (race==1) {
+                /* Record the actual pair before the simultaneous damage
+                   pass moves or retires it. Only Free uses a fading chain. */
+                harpLinks[s][i][arcs]=j+1;
+                if (game.mission==-1 && !stormMode()) splash-=arcs+1;
+            }
             if (game.locale == 0 && terrainAt(0, other->position) &&
                 stat(race, k, v->variant, 3) > 20 && splash > 1) splash--;
-            damage[j] += splash;
+            impact(1-s,j,damage,splash,BOLT_TICKS+(race==1?arcs*BOUNCE_TICKS:0));
             if (race == 1 && ++arcs == 2)
                 break;
         }
@@ -673,6 +731,8 @@ void battleWithProcurement(void (*procure)(void)) {
         game.fighting = 0;
         return;
     }
+    memset(harpLinks,0,sizeof harpLinks);
+    memset(barrierDelay,0,sizeof barrierDelay);
     tier[0] = targetTier(0);
     tier[1] = targetTier(1);
     int overtime=game.mission==-1 && game.wave>=12;
@@ -743,7 +803,7 @@ void battleWithProcurement(void (*procure)(void)) {
             int range = defenseReach(t, d->level);
             if (j >= 0 && sq(p, game.field[enemy][j].position) <= range * range) {
                 d->aim = game.field[enemy][j].position;
-                damage[enemy][j] += defenseShot(t, d->level);
+                impact(enemy,j,damage[enemy],defenseShot(t,d->level),BOLT_TICKS);
                 d->cooldown = 32;
                 d->flash = 5;
             }
@@ -759,10 +819,13 @@ void battleWithProcurement(void (*procure)(void)) {
             int race = game.race[s], k = v->kind;
             int range = stat(race, k, v->variant, 3);
             int pace = stat(race, k, v->variant, 5);
+            /* Stormfront launch sprint. Every hull reaches the contest
+               at scout pace until it fires. Fen drag still applies. */
+            if (storm && !v->volleys) pace=1;
             if (game.locale == 2 && k != 0 && terrainAt(2, v->position)) pace++;
             if (game.mission == 7 && !(game.tick % PULSE_PERIOD) &&
                 v->position.u >= PULSE_MIN_U && v->position.u <= PULSE_MAX_U)
-                damage[s][i] += PULSE_DAMAGE;
+                impact(s,i,damage[s],PULSE_DAMAGE,0);
             if (v->cooldown) {
                 v->cooldown--;
                 if (v->cooldown && game.locale == 1 && terrainAt(1, v->position))
@@ -795,8 +858,15 @@ void battleWithProcurement(void (*procure)(void)) {
                 du=goal.u-v->position.u; dv=goal.v-v->position.v;
             }
             if (du || dv) v->facing=dir(du,dv);
-            if (pursuing[s][i] && paceReady[pace])
+            if (pursuing[s][i] && paceReady[pace]) {
+                /* Never deflect a posted unit, relay runner or siege run. */
+                if (game.mission==-1 && !ordered && j>=0 && mag(du)>14 &&
+                    mag(du)>mag(dv) && !(((game.tick>>1)+i)&1)) {
+                    int side=passAlly(s,i);
+                    if (side) movement.v=v->position.v+side*mag(du);
+                }
                 next[s][i] = advance(v, movement);
+            }
             if (inRange && !v->cooldown) {
                 v->aim = goal;
                 v->flash = 6;

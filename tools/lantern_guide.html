@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Desert Strike • Lantern Field Guide</title>
+<style>
+:root{--night:#09101b;--plate:#0e1928;--ink:#f3f5f2;--dim:#9eafc4;--edge:#26394c;--cyan:#69f1cf;--gold:#ffc563;--warm:#ff9366;--ui:"Segoe UI",Arial,sans-serif;--mono:Consolas,"Courier New",monospace}
+*{box-sizing:border-box}
+body{background:linear-gradient(180deg,#0f1b2b 0,transparent 470px),var(--night);color:var(--ink);margin:0;font:16px/1.5 var(--ui)}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button{background:transparent;border:1px solid transparent;border-radius:4px;padding:8px 13px;font-weight:600;font-size:14px;line-height:1.5}
+button:hover{color:white;background:#273b50}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button[aria-pressed=true]{background:#23394c;border-color:#537183;color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:active{transform:translateY(1px)}
+button:disabled:active{transform:none}
+a{text-decoration:none}
+p,h1,h2,h3,figure{margin:0}
+p{color:#b9c9da}
+img,canvas{image-rendering:pixelated;display:block;max-width:100%}
+h1,h2,h3{font-weight:700;line-height:1.1;letter-spacing:-.035em}
+h1{font-size:clamp(39px,4vw,58px)}
+h2{font-size:clamp(32px,3.3vw,46px)}
+h3{font-size:23px}
+.container{width:min(1216px,93%);margin:auto}
+.eyebrow,.legend,.tag,.micro,dt{font:700 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.13em}
+.eyebrow,.tag{color:var(--cyan)}
+.legend,.micro,dt{color:var(--dim)}
+.micro{font-size:11px;letter-spacing:.07em}
+.flex,header .container,.tabs,#nav,.row,.strip,.rail{display:flex;align-items:center;gap:10px}
+.row,header .container,.rail{justify-content:space-between}
+.rail{flex-wrap:wrap}
+.tabs{gap:3px;padding:3px;background:#091321;border:1px solid var(--edge);border-radius:7px;flex-wrap:wrap}
+.tabs button{color:#b5c7d8}
+.tabs button[aria-pressed=true]{color:#fff}
+.page{padding-top:36px;min-height:calc(100vh - 191px)}
+[hidden]{display:none!important}
+header{background:#080f1af7;border-bottom:1px solid #273748}
+header .container{min-height:82px;gap:24px}
+.logo{gap:12px}
+.logo strong{display:block;font:900 italic 23px/.98 "Arial Black","Segoe UI Black",var(--ui);letter-spacing:-1px}
+.logo small{display:block;color:var(--gold);margin-top:6px;font:700 11px/1 var(--mono);letter-spacing:.19em}
+.logo svg{width:46px;height:46px}
+.logo b{color:var(--gold)}
+#nav{gap:28px}
+#nav a{color:#a8b9cc;font-size:15px;padding:29px 1px 25px;border-bottom:3px solid transparent;font-weight:600}
+#nav a.active,#nav a:hover{color:white;border-color:var(--cyan)}
+.help{font-size:13px;border:1px solid #43566a;border-radius:4px;padding:8px 14px;color:#d8e8f6}
+.help:hover,.help.active{border-color:var(--gold);color:var(--gold)}
+.help b{color:var(--gold);padding-right:9px}
+[data-page=hangar]{--fleet:var(--cyan)}
+.kicker{display:flex;align-items:center;gap:10px}
+.kicker:before{content:"";background:var(--cyan);height:2px;width:25px}
+.sectiontitle{display:grid;gap:8px}
+.intro{margin-bottom:24px}
+.rosterHead h2{font-size:36px}
+.fleetSelect{background:none;padding:0;border:0;gap:8px}
+.fleetSelect button{display:flex;align-items:center;gap:10px;background:#101e2d;border:1px solid #2c4258;padding:11px 17px}
+.fleetSelect button[aria-pressed=true]{border-color:var(--fleet);color:var(--fleet);background:color-mix(in srgb,var(--fleet) 10%,#0a1322)}
+.fleetSelect svg{width:20px;height:20px}
+.chassis{display:grid;grid-template-columns:1.14fr 1fr;border:1px solid #2c4255;background:var(--plate);border-radius:9px;overflow:hidden}
+.window{position:relative;isolation:isolate;display:flex;flex-direction:column;min-height:435px;justify-content:space-between;border-right:1px solid var(--edge);background:radial-gradient(ellipse closest-side,color-mix(in srgb,var(--fleet) 15%,#0e2335),transparent 130%),#0a1826}
+.window:before{content:"";z-index:-2;position:absolute;inset:0;background-image:linear-gradient(#7aaacf0e 1px,transparent 1px),linear-gradient(90deg,#7aaacf0e 1px,transparent 1px);background-size:26px 26px;background-position:center}
+.window:after{content:"";position:absolute;z-index:-1;top:50%;left:50%;transform:translate(-50%,-50%);width:min(345px,70%);aspect-ratio:1;border-radius:50%;border:1px solid #6994bb42;outline:1px solid #6994bb21;outline-offset:18px;background:repeating-radial-gradient(transparent 0 50px,#83aec51e 51px,transparent 52px)}
+.window>.row{padding:20px 23px;z-index:1}
+.window .tag{color:var(--fleet)}
+.window button,.square{background:#0c1a29;border:1px solid #365066;color:var(--ink);padding:8px 13px}
+.window button:hover,.square:hover{background:#243c50}
+.window .dial{height:292px;position:relative;display:grid;place-items:center}
+.dial canvas{width:384px;max-width:88%;position:absolute;top:50%;transform:translateY(-52%);pointer-events:none}
+.dial:before{content:"";position:absolute;background:radial-gradient(ellipse,#01091677 0 30%,#0512222b 60%,transparent 72%);width:55%;height:14%;top:82%}
+.dial button{position:absolute;z-index:1;font-size:27px;line-height:1;width:41px;height:46px;padding:0;border-color:transparent;background:transparent;color:#cde2ee}
+.dial button:first-child{left:12px}
+.dial button:last-child{right:12px}
+.window .tabs{background:transparent;border:none;padding:0}
+.window .tabs button{background:#0d1a2b;border:1px solid transparent}
+.window .tabs button[aria-pressed=true]{background:var(--fleet);color:#061923}
+.spec{padding:31px 36px;display:flex;flex-direction:column;justify-content:center;gap:17px}
+.spec .eyebrow{color:var(--fleet)}
+.spec p{font-size:16px;margin-top:9px;min-height:24px}
+.price{font:700 14px/1 var(--mono);color:var(--gold);white-space:nowrap}
+.spec h1{font-size:clamp(34px,3.5vw,51px)}
+.spec .tabs{width:max-content;max-width:100%}
+.spec .tabs button{padding:6px 16px}
+.stats{display:grid;gap:10px;margin-top:1px}
+.stat{display:grid;grid-template-columns:97px 1fr 34px;gap:12px;align-items:center;font-weight:500;font-size:14px;color:#cedae8}
+.stat span:last-child{text-align:right;color:white;font:700 17px/1 var(--mono)}
+.scale{height:7px;background:#24354a;position:relative}
+.scale:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),#0e1928 calc(10% - 2px) 10%)}
+.scale i{display:block;height:100%;background:var(--fleet);transition:width .25s}
+.spec small{color:#a1b8cc;font-size:13px}
+.strip{display:grid;grid-template-columns:repeat(5,1fr);margin:13px 0 18px}
+.strip button{min-width:0;display:flex;gap:12px;align-items:center;padding:11px;border:1px solid var(--edge);border-radius:6px;background:#101d2d;color:#cbdaeb;position:relative;text-align:left}
+.strip button:hover{background:#1c2d42}
+.strip button[aria-pressed=true]{border-color:var(--fleet);color:#fff;background:color-mix(in srgb,var(--fleet) 10%,#0b1624)}
+.strip button[aria-pressed=true]:after{content:"";position:absolute;inset:auto 15% -1px;height:3px;background:var(--fleet)}
+.strip small{display:block;color:#92a7bb;margin-bottom:5px;font:12px var(--mono)}
+.strip canvas{width:40%;max-width:96px;flex:none}
+.strip span{line-height:1.3}
+.fine{font-size:14px;color:var(--dim)}
+.line{border-top:1px solid var(--edge);padding-top:18px;margin:28px 0 19px}
+.line h3{font-size:24px}
+
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.panel,figure{background:#0e1a28;border:1px solid var(--edge);border-radius:7px;overflow:hidden}
+.panel{padding:23px 25px}
+.panel h3{margin-bottom:11px}
+.panel p+p{margin-top:15px}
+.tall{margin-top:19px}
+.block{padding:18px 20px}
+.pod{display:flex;align-items:center;justify-content:center;height:166px;background:radial-gradient(ellipse at bottom,#26394b,transparent 73%),#0a1725}
+.pod canvas{max-height:100%;object-fit:contain}
+.block h3{font-size:21px}
+.block p{font-size:15px;margin-top:7px}
+.block p b{color:white}
+.muted{color:var(--dim)}
+.accent{color:var(--gold)}
+.shot{width:100%}
+.label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 17px;border-bottom:1px solid var(--edge);font-weight:600}
+.label .micro{font-size:12px}
+.mapInfo{display:grid;grid-template-columns:1fr 1fr 1.22fr;margin-top:20px;gap:18px}
+.mapInfo .pod{height:152px}
+.details{display:grid;gap:16px}
+.details .panel{align-self:stretch}
+kbd{font-family:var(--mono);font-size:14px;display:inline-block;border:1px solid #48627b;min-width:26px;border-bottom-width:2px;border-radius:4px;text-align:center;padding:0 6px;background:#1a3047;line-height:1.55;color:#fff;white-space:nowrap}
+.page>p{max-width:88ch;margin-bottom:22px}
+.textbutton{color:var(--cyan)}
+.flight{display:grid;grid-template-columns:minmax(0,1.2fr) 1fr;gap:18px}
+.flight .sheet{padding:23px 25px}
+.flight .sheet h3{font-size:27px}
+.flight .sheet p{margin-top:12px}
+.flight figure{align-self:start}
+.binds{display:grid;grid-template-columns:auto 1fr;gap:13px 18px;margin:24px 0 0}
+.binds dd{margin:0;color:#c1d0e2;line-height:1.45;font-size:15px}
+.binds dt{text-align:right}
+.next{color:var(--cyan);font-weight:700}
+.next:hover{text-decoration:underline}
+.chartTitle{display:grid;gap:8px}
+.chartTitle p{font-size:15px;line-height:1.4}
+.swatches{display:flex;gap:18px;font-weight:600;font-size:14px;padding-top:14px}
+.swatches span:before{display:inline-block;content:"";width:10px;height:10px;background:#8ca4c0;margin-right:7px}
+.swatches span+span:before{background:var(--cyan)}
+.pairs{margin-top:23px}
+.matchup+.matchup{margin-top:23px}
+.matchup strong{font-size:15px}
+.matchup .row{align-items:baseline}
+.matchup .row small{color:#99b1c9}
+.track{height:17px;background:#1b3047;position:relative;margin:7px 56px 5px 0}
+.track i{display:block;height:100%;background:#8ca4c0}
+.track+.track i{background:var(--cyan)}
+.track:after{position:absolute;height:27px;content:"";width:1px;background:white;opacity:.6;left:50%;top:-5px}
+.num{font:600 15px/1 var(--mono);position:absolute;left:calc(100% + 8px);top:1px;color:#a8bed7}
+.track+.track .num{color:var(--cyan)}
+.breakdown{padding:17px 0;display:flex;align-items:center;gap:20px;justify-content:space-between;border-bottom:1px solid var(--edge)}
+.breakdown b{font:700 21px/1 var(--mono);color:var(--cyan)}
+.breakdown span{font-size:15px;font-weight:600}
+.callout{margin-top:20px;font-size:16px}
+.callout strong{color:var(--cyan);font-weight:700}
+.hash{display:block;color:#aec2d7;overflow-wrap:anywhere;margin:10px 0;font-size:14px}
+.launch{padding-left:26px;display:grid;gap:15px;margin:20px 0}
+.launch li{padding-left:6px}
+.launch li::marker{font:700 16px var(--mono);color:var(--cyan)}
+.launch p{padding-top:3px;font-size:15px}
+.more{margin-top:22px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
+.deck{margin-bottom:18px}
+.deck button{padding:6px 13px}
+.source{margin-top:20px;font-size:14px;color:var(--dim)}
+footer{padding:25px 0 36px;margin-top:42px;border-top:1px solid var(--edge)}
+footer a{color:var(--cyan)}
+.visually-hidden{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(max-width:1030px){
+#nav{gap:18px}
+.container{width:95%}
+.spec{padding:20px 23px;gap:14px}
+.window>.row{padding:16px}
+.chassis{grid-template-columns:1.08fr 1fr}
+.strip button{gap:6px;padding:8px}
+.strip small{font-size:11px}
+.strip span{font-size:13px}
+.flight{grid-template-columns:1fr 1fr}
+.flight .sheet{padding:20px}
+.fleetSelect button{padding:10px 12px}
+.mapInfo{grid-template-columns:1fr 1fr}
+.mapInfo article{grid-column:1/-1}
+}
+@media(max-width:840px){
+header .container{flex-wrap:wrap;gap:6px;padding-top:13px}
+#nav{order:3;width:100%;justify-content:space-between;gap:11px}
+#nav a{padding:12px 0 11px;font-size:14px}
+.page{padding-top:23px}
+.window .dial{height:240px}
+.dial canvas{width:320px}
+.dial button:first-child{left:3px}
+.dial button:last-child{right:3px}
+.window .tabs button,.tabs button{padding:6px 9px}
+.window>.row{padding:11px 9px;flex-wrap:wrap}
+.window .micro{font-size:10px}
+.window .tag{font-size:11px}
+.spec{padding:21px 17px;gap:13px}
+.stat{grid-template-columns:85px 1fr 28px;gap:7px}
+.strip button{flex-direction:column;text-align:center}
+.strip canvas{max-width:96px;width:100%}
+.strip{gap:7px}
+.strip small{display:none}
+.strip span{font-size:13px}
+.grid{gap:10px}
+.block,.panel{padding:17px}
+.mapInfo,.duo,.flight{gap:12px}
+.flight{grid-template-columns:1fr}
+.flight figure{width:min(100%,660px);margin:auto}
+.flight .sheet{padding:17px 19px}
+.binds{gap:12px}
+.duo.metrics{grid-template-columns:1fr}
+.row.deck{flex-wrap:wrap}
+.intro{gap:18px}
+.fleetSelect svg{width:17px;height:17px}
+.pod{height:138px}
+.label{padding:10px 12px}
+.label .micro{font-size:10px}
+}
+@media(max-width:660px){
+.container{width:92%}
+.chassis,.duo,.grid,.mapInfo{grid-template-columns:1fr}
+.logo strong{font-size:18px}
+.logo small{font-size:9px}
+.logo svg{width:35px;height:35px}
+.logo{gap:8px}
+.help{font-size:12px;padding:6px 9px}
+.help b{padding-right:5px}
+#nav a{font-size:13px}
+.window{min-height:340px;border-right:0;border-bottom:1px solid var(--edge)}
+.window .dial{height:clamp(205px,62vw,293px)}
+.dial canvas{max-width:78%}
+.window>.row{padding:10px 12px}
+.window .tabs button,.tabs button{padding:6px 8px;font-size:13px}
+.fleetSelect{width:100%;gap:5px;flex-wrap:nowrap}
+.fleetSelect button{flex:1;justify-content:center;gap:6px;padding:9px 3px}
+.fleetSelect .suffix{display:none}
+.strip{display:flex;gap:7px;overflow:auto;padding-bottom:8px;scroll-snap-type:x mandatory}
+.strip button{min-width:104px;scroll-snap-align:start}
+.strip span{font-size:12px}
+.spec{padding:19px 21px}
+.spec h1{font-size:35px}
+.spec p{font-size:15px}
+.intro{margin-bottom:17px}
+.line{margin-top:20px}
+.page>p{margin-bottom:15px}
+.line h3{font-size:21px}
+.pod{height:157px}
+.label .micro{font-size:11px}
+.footer{font-size:11px}
+.breakdown b{font-size:18px}
+.micro{letter-spacing:.04em}
+.deck .tabs{flex-wrap:wrap}
+.duo .panel{padding:16px}
+.mapInfo .panel{grid-column:auto}
+.block{padding:16px 18px}
+.tabs#theaterPick button{padding:7px}
+.matchup .row small{font-size:12px}
+.grid.movies figure{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+*{transition:none!important;scroll-behavior:auto!important}
+}
+.roleLegend{display:flex;flex-wrap:wrap;gap:12px 17px;align-items:center}
+.roleLegend span,.roleName{display:inline-flex;align-items:center;gap:7px}
+.glyph{width:21px;height:21px;flex:none}
+.roleLegend span{color:#cbd9e4;font-size:14px}
+.roleLegend .glyph{width:19px;height:19px}
+.mapKey{display:flex;flex-wrap:wrap;gap:15px;justify-content:space-between;align-items:center;padding:15px 20px}
+.mapKey .micro{font-size:12px}
+#rewards .label button{padding:4px}
+#rewards .label{padding:10px 15px}
+@media(max-width:880px){
+.spec .tabs button{padding:6px 10px}
+}
+@media(max-width:390px){
+.spec .tabs button{padding:6px 8px}
+}
+.spec .roleName{line-height:1.3}
+.spec .row{align-items:flex-start}
+.spec .price{padding-top:3px}
+@media(max-width:400px){
+.logo small{letter-spacing:.14em}
+.logo{gap:6px}
+.logo svg{width:30px}
+.logo strong{font-size:17px}
+.help{padding:5px 6px}
+header .container{gap:4px}
+.logo small{font-size:8px}
+.window .tabs button{padding:6px}
+.fleetSelect button{font-size:12px}
+.window>.row{gap:5px;padding-inline:8px}
+.spec{padding:16px}
+.tabs#owner button{padding:5px}
+.spec .eyebrow{font-size:11px}
+.spec .price{font-size:12px}
+.window .micro{font-size:9px}
+}
+#spacing{margin-top:14px}
+#spacing .track:after{display:none}
+#density{margin-bottom:12px}
+.scrub{display:flex;align-items:center;gap:13px;margin:0 24px 15px;border-top:1px solid var(--edge);padding-top:8px}
+.scrub input{accent-color:var(--fleet);min-width:65px;flex:1;cursor:pointer;margin:0}
+.scrub output{font:600 13px/1.3 var(--mono);color:var(--fleet)}
+.scrub input:focus-visible{outline:2px solid var(--gold)}
+@media(max-width:420px){.kicker{font-size:10px;letter-spacing:.07em}.kicker:before{width:14px}.scrub{margin-inline:13px}}
+</style>
+</head>
+<body>
+<header><div class="container">
+  <a href="#hangar" class="flex logo" aria-label="Desert Strike Lantern field guide home">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffe591"/><stop offset="1" stop-color="#ff882f"/></linearGradient></defs><path fill="url(#sun)" fill-rule="evenodd" d="M18 3h12v2h5v3h4v4h3v5h2v13h-2v5h-3v4h-4v3h-5v2H18v-2h-5v-3H9v-4H6v-5H4V17h2v-5h3V8h4V5h5zM19 8h-5v3h-3v5H9v11h2v5h3v3h4v2h11v-2h5v-3h3v-4h2V17h-2v-5h-3V9h-5V7H19z"/><path fill="#0a111d" d="M1 36l44-23 2 5L1 39z"/><path fill="#f6f8ed" d="M1 35l36-17-3-3 13-2-10 11 1-4z"/><path fill="#69f1cf" d="M7 2h2v3h3v2H9v3H7V7H4V5h3z"/></svg>
+    <div><strong>DESERT <b>STRIKE</b></strong><small>LANTERN · FIELD GUIDE</small></div>
+  </a>
+  <nav id="nav" aria-label="Field guide"><a href="#hangar">Hangar</a><a href="#theaters">Theaters</a><a href="#orders">Field orders</a><a href="#balance">Balance</a></nav>
+  <a class="help" href="#play"><b>▶</b> How to play</a>
+</div></header>
+<main class="container">
+<section class="page" data-page="hangar">
+  <div class="rail intro">
+    <div class="sectiontitle"><div class="eyebrow kicker">15 chassis / 30 loadouts / 3 aces</div><h2>Fleet hangar</h2></div>
+    <div class="tabs fleetSelect" id="fleets" role="group" aria-label="Choose a fleet"></div>
+  </div>
+  <article class="chassis">
+    <div class="window">
+      <div class="row"><span class="tag" id="modelId"></span><button id="motion">Pause motion</button></div>
+      <div class="dial">
+        <button aria-label="Previous angle" id="prev">‹</button>
+        <canvas width="96" height="80" id="model" role="img"></canvas>
+        <button aria-label="Next angle" id="next">›</button>
+      </div>
+      <div class="row"><div class="tabs" id="reels" role="group" aria-label="Model view"></div><span class="micro" id="heading"></span></div>
+      <label class="scrub" id="scrub" hidden>
+        <span class="micro">Pose</span>
+        <input type="range" min="0" max="15" value="0" aria-label="Inspect a field pose">
+        <output id="poseNo">01 / 16</output>
+      </label>
+    </div>
+    <div class="spec">
+      <div class="row"><span class="eyebrow roleName" id="modelSlot"></span><span class="price" id="cost"></span></div>
+      <div aria-live="polite" aria-atomic="true"><h1 id="unit"></h1><p id="note"></p></div>
+      <div class="tabs" id="kits" role="group" aria-label="Loadout"></div>
+      <div class="stats" id="stats"></div>
+      <small id="pace"></small>
+    </div>
+  </article>
+  <div id="roster" class="strip" role="group" aria-label="Select chassis"></div>
+  <p class="fine">Use the arrows to rotate. Pause March or Attack to inspect all 16 field poses.</p>
+  <div class="rail line"><h3>Base defenses</h3><div id="fortMode" class="tabs" role="group" aria-label="Defense state"></div></div>
+  <div class="grid" id="forts"></div>
+  <p class="source">Every model here comes from the Saturn sprite banks. Prices and ratings are for a new deployment before upgrades. Shorter cycle times mean faster attacks.</p>
+  <div class="more"><a class="next" href="#theaters">Explore the three theaters →</a></div>
+</section>
+
+<section class="page" data-page="theaters" hidden>
+  <div class="rail intro">
+    <div class="sectiontitle"><div class="eyebrow kicker">Theater atlas</div><h2 id="location"></h2></div>
+    <div class="tabs" role="group" aria-label="Choose a theater" id="theaterPick"></div>
+  </div>
+  <div class="rail deck"><div class="tabs" role="group" aria-label="Camera position" id="point"></div><span class="micro">Mednafen &nbsp; / &nbsp; 320 × 224 playfield</span></div>
+  <div class="duo" id="comparison">
+    <figure id="oldShot"><figcaption class="label">Aurora <span class="micro">Previous build</span></figcaption><img class="shot" id="before" alt=""></figure>
+    <figure><figcaption class="label"><span class="eyebrow">Lantern</span> <span class="micro">Current build</span></figcaption><img class="shot" id="after" alt=""></figure>
+  </div>
+  <div class="mapInfo">
+    <figure><div class="pod"><canvas id="landmark" role="img"></canvas></div><figcaption class="label" id="landmarkName"></figcaption></figure>
+    <figure><div class="pod"><canvas id="uplink" role="img"></canvas></div><figcaption class="label"><div class="tabs" role="group" aria-label="Relay ownership" id="owner"></div></figcaption></figure>
+    <article class="panel"><div class="rail"><h3>Field notes</h3><button class="square" id="atlasMotion">Pause motion</button></div><p id="terrain"></p><p>Follow the amber diamond. The uplink turns teal when you take it and red when the other fleet claims it.</p></article>
+  </div>
+  <p class="source" id="compareNote"></p>
+  <div class="more"><a class="next" href="#orders">Read the field map →</a></div>
+</section>
+<section class="page" data-page="orders" hidden>
+  <div class="rail intro">
+    <div class="sectiontitle"><div class="eyebrow kicker">Control desk</div><h2>Field orders</h2></div>
+    <div class="tabs" role="group" aria-label="Command page" id="lessons"></div>
+  </div>
+  <article class="flight">
+    <figure><img id="lessonPic" class="shot" alt=""><figcaption id="lessonCaption" class="label"></figcaption></figure>
+    <div class="sheet panel" aria-live="polite" aria-atomic="true" id="instructions"></div>
+  </article>
+  <div class="panel mapKey tall"><span class="micro">Map symbols &nbsp; / &nbsp; allied</span><div class="roleLegend" id="key"></div></div>
+  <div class="rail line"><h3>Combat in slow motion</h3><button class="square" id="film">Show stills</button></div>
+  <div class="grid movies" id="films"></div>
+  <p class="source">Controlled encounters recorded in Mednafen. Each clip replays 50 consecutive frames at about a quarter of the original rate. The captures show effect timing and placement. They do not measure Saturn frame rate.</p>
+  <div class="more"><a class="next" href="#balance">See matchup results →</a></div>
+</section>
+<section class="page" data-page="balance" hidden>
+  <div class="rail intro">
+    <div class="sectiontitle"><div class="eyebrow kicker">21,150 simulated matches &nbsp; / &nbsp; two builds</div><h2>Fleet balance</h2></div>
+    <div class="tabs" role="group" aria-label="Game mode" id="balancePick"></div>
+  </div>
+  <div class="duo metrics">
+    <article class="panel">
+      <div class="chartTitle"><h3>Even starting budgets</h3><p>Win rate of the first fleet in each pairing. The white line marks 50%. Both sides draft with the same rules.</p></div>
+      <div class="swatches"><span>Aurora</span><span>Lantern</span></div>
+      <div class="pairs" id="pairs"></div>
+      <p class="callout" id="recap"></p>
+    </article>
+    <article class="panel">
+      <div class="chartTitle"><h3>Against the adaptive CPU</h3><p>Wins by a scripted player using the normal starting patrol. This test includes the computer’s in-game buying decisions.</p></div>
+      <div class="swatches"><span>Aurora</span><span>Lantern</span></div>
+      <div class="pairs" id="adaptive"></div>
+      <p class="callout" id="adaptiveRecap"></p>
+    </article>
+  </div>
+  <div class="duo tall">
+    <article class="panel">
+      <h3 id="adjustment"></h3><p id="balanceNotes"></p><p id="balanceMore"></p>
+    </article>
+    <article class="panel">
+      <h3>Reading the sample</h3><p id="method"></p>
+      <div id="measures"></div>
+    </article>
+  </div>
+  <article class="panel tall">
+    <h3>Room to see the formation</h3>
+    <div class="duo"><div><p id="density"></p><p class="fine">Every 32 ticks, the simulation samples living units within 64 field units of an opponent. A crowded position has another ally less than 8 pixels across and 5 pixels vertically from its projected foot. Terrain height and sprite size are excluded.</p></div>
+    <div><div class="swatches"><span>Aurora</span><span>Lantern</span></div><div id="spacing"></div></div></div>
+  </article>
+  <p class="source">All results are from deterministic full-match simulations, including later waves. Both builds used the same deployment scripts. These are comparative tests of the simulation. Human play, timing and strategic adaptations can change the outcome.</p>
+  <div class="more"><a class="next" href="#play">Set up a game →</a></div>
+</section>
+<section class="page" data-page="play" hidden>
+  <div class="rail intro">
+    <div class="sectiontitle"><div class="eyebrow kicker">The Signal Run &nbsp; / &nbsp; Black Iris</div><h2>First deployment</h2></div>
+    <div class="tabs" role="group" aria-label="Choose a mode" id="modes"></div>
+  </div>
+  <article class="flight">
+    <figure><img id="startPic" class="shot" alt=""><figcaption id="startCaption" class="label"></figcaption></figure>
+    <div class="panel"><h3 id="modeTitle"></h3><ol class="launch" id="steps"></ol><a class="next" href="#orders">View field controls →</a></div>
+  </article>
+  <div class="duo tall">
+    <article class="panel"><h3>Open the disc</h3>
+      <p>Extract <b>Desert-Strike-Lantern.zip</b> into one folder. Open <b>game.cue</b> in a Saturn emulator. Leave the ISO and all seven WAV files alongside it. Loading just the ISO skips the music.</p>
+      <p>Press <kbd>Start</kbd> on the title screen. Choose your fleet with <kbd>←</kbd> <kbd>→</kbd>. Use <kbd>↑</kbd> <kbd>↓</kbd> for the mode, or press <kbd>Y</kbd> for Prism Front.</p>
+    </article>
+    <article class="panel"><h3>Save a battle</h3>
+      <p>In deployment or during a wave, press <kbd>Y</kbd>. Choose Save checkpoint with the D-pad, then confirm with <kbd>A</kbd>. Wait for the saved message.</p>
+      <p>At the fleet registry press <kbd>C</kbd> to restore your latest valid checkpoint. You can also load from the Command menu. A mid-wave checkpoint keeps your orders.</p>
+    </article>
+  </div>
+  <div class="rail line"><h3>Earn the ace patterns</h3><span class="micro">Prism Front &nbsp; / &nbsp; Campaign rewards</span></div>
+  <p>Clear a fleet’s three expeditions to upgrade its standard first chassis in Campaign. These screens show the actual return to the Armory after each final sortie.</p>
+  <div class="grid" id="rewards"></div>
+  <div class="panel tall">
+    <div class="eyebrow">Archive verification &nbsp; / &nbsp; SHA-256</div><code class="hash" id="hash"></code>
+    <p class="fine">Tested from the extracted mixed-mode disc in Mednafen. Console performance, CRT readability, physical controllers, CD audio looping and backup RAM recovery on hardware still need a real Saturn.</p>
+  </div>
+</section>
+</main>
+<footer><div class="container rail"><span class="micro">Desert Strike Saturn &nbsp; / &nbsp; Lantern</span><a class="micro" href="#hangar">Fleet hangar ↑</a></div></footer>
+<script>
+"use strict";
+const D=__LANTERN__;
+const $=id=>document.getElementById(id);
+const all=q=>Array.from(document.querySelectorAll(q));
+const text=(id,value)=>{$(id).textContent=value};
+const flag=matchMedia("(prefers-reduced-motion: reduce)");
+const colors=["#69f1cf","#ffce67","#ff8eb2"];
+const races=["Meridian Union","Aurelian Court","Marrow Choir"];
+const names=["Meridian","Court","Choir"];
+const compass=["SE","S","SW","W","NW","N","NE","E"];
+const viewNames=["Hero","Flank","Rear","Action"];
+const seals=D.seals;
+const roleNames=["Screen","Line","Reach","Support","Assault"];
+function glyph(index){
+  let squares="";
+  const pal=["", "#030b16","#38e7ba","#edfff6"];
+  D.glyphs[index].forEach((row,y)=>Array.from(row).forEach((c,x)=>{
+    if(c!=="0")squares+='<path fill="'+pal[Number(c)]+'" d="M'+x+" "+y+'h1v1h-1z"/>';
+  }));
+  return '<svg class="glyph" aria-hidden="true" viewBox="0 0 8 8" shape-rendering="crispEdges">'+squares+'</svg>';
+}
+let page="",race=0,slot=0,kit=0,view=0,studio=0,heading=0,ruin=0;
+let place=0,point=0,owner=0,lesson=0,mode=0,tab=0,motion=!flag.matches,films=!flag.matches;
+let clock=0,previous=0,origin=0,lastPose=0;
+const scrubber=document.querySelector('#scrub input');
+const portrait=()=>D.fleet[5*race+slot];
+const n2=n=>String(n).padStart(2,"0");
+function seal(index){
+  let path="";
+  seals[index].forEach((mask,y)=>{for(let x=0;x<17;x++)if(mask&(1<<Math.abs(x-8)))path+="M"+x+" "+y+"h1v1h-1z"});
+  return '<svg aria-hidden="true" viewBox="0 0 17 17" shape-rendering="crispEdges"><path d="'+path+'" fill="'+colors[index]+'"/></svg>';
+}
+function tabs(id,labels,callback){
+  const parent=$(id);
+  labels.forEach((label,i)=>{
+    const button=document.createElement("button");
+    button.innerHTML=label;
+    button.onclick=()=>{callback(i);pick(id,i)};
+    parent.append(button);
+  });
+  pick(id,0);
+}
+function pick(id,i){
+  Array.from($(id).children).forEach((el,index)=>el.setAttribute("aria-pressed",String(index===i)));
+}
+const cache=new Map();
+function sprite(id,width,height,strip,palette,pose=0,mirror=false){
+  if(!cache.has(strip))cache.set(strip,atob(strip));
+  const bytes=cache.get(strip),target=$(id),count=width*height;
+  if(bytes.length*2<count*(pose+1))throw Error(id+" missing pose "+pose);
+  if(target.width!==width || target.height!==height){target.width=width;target.height=height}
+  const ctx=target.getContext("2d"),im=ctx.createImageData(width,height);
+  for(let i=0;i<count;i++){
+    const b=bytes.charCodeAt((i+pose*count)>>1),n=i%2 ? b&15 : b>>4;
+    if(!n)continue;
+    const rgb=palette[n],j=4*(mirror?i+width-1-2*(i%width):i);
+    im.data[j]=(rgb&31)*255/31;
+    im.data[j+1]=((rgb>>5)&31)*255/31;
+    im.data[j+2]=((rgb>>10)&31)*255/31;
+    im.data[j+3]=255;
+  }
+  ctx.putImageData(im,0,0);
+}
+function drawChassis(){
+  const u=portrait(),f=[0,2,0,4,1,3,1,4][heading];
+  $("scrub").hidden=!!motion||!view;
+  if(!view){sprite("model",96,80,u.studio[studio],u.ink[kit]);return}
+  const t=Math.floor((clock-origin)/99);
+  const pose=motion?(view===1?1+t%10:[0,0,11,11,12,12,13,14,15,0,0,0][t%12]):lastPose;
+  lastPose=pose;
+  if(!motion){
+    scrubber.value=pose;text("poseNo",n2(pose+1)+" / 16");
+    scrubber.setAttribute("aria-valuetext",pose===0?"Rest":pose<11?"March "+pose:"Attack "+(pose-10));
+  }
+  sprite("model",48,40,u.frames[f],u.ink[kit],pose,heading>=2&&heading<=4);
+}
+function chooseAngle(delta){
+  if(view)heading=(heading+delta+8)%8;
+  else studio=(studio+delta+4)%4;
+  text("modelId",["M","A","C"][race]+"–"+n2(slot+1)+"   /   "+(view?"48 × 40":"96 × 80"));
+  text("heading",view?compass[heading]+" · "+(heading+1)+"/8":viewNames[studio]+" · "+(studio+1)+"/4");
+  $("model").setAttribute("aria-label",portrait().name[kit]+", "+(view?compass[heading]:viewNames[studio]));
+  drawChassis();
+}
+function updateStats(){
+  $("kits").children[2].hidden=slot!==0;
+  if(slot!==0&&kit===2)kit=0;
+  const u=portrait(),a=u.stats[kit],base=u.stats[0],index=5*race+slot;
+  pick("roster",slot);pick("kits",kit);
+  text("unit",u.name[kit]);
+  text("note",u.note[kit]);
+  $("modelSlot").innerHTML=glyph(slot)+"<span>"+(kit?u.name[0]:races[race])+" · "+roleNames[slot]+"</span>";
+  text("cost",a[0]+" REQ");
+  text("pace",(a[5]===1?"Fast movement":"Standard movement")+
+    (kit===2?"  ·  Clear this fleet’s three expeditions":index===9?"  ·  Free Skirmish opens with 4 shield":index===12&&kit?"  ·  Free Skirmish opens with 2 shield":kit?"  ·  +"+(a[0]-base[0])+" REQ over standard":"  ·  Base ratings"));
+  $("stats").innerHTML=["Hull","Shot","Reach","Cycle ticks"].map((name,i)=>{
+    const value=a[i+1],limit=[20,6,52,43][i];
+    return '<div class="stat"><span>'+name+'</span><span class="scale"><i style="width:'+Math.min(100,value/limit*100)+'%"></i></span><span>'+value+'</span></div>';
+  }).join("");
+  origin=clock;chooseAngle(0);
+}
+function drawBuilding(id,index,variant=0,rubble=false){
+  const m=D.buildings[index];
+  const pose=rubble?0:Math.floor(clock/77)%32;
+  sprite(id,m.w,m.h,rubble?m.ruin:m.frames,m.ink[variant],pose);
+  $(id).style.width=m.w*(index<9?3:4)+"px";
+}
+function forts(){for(let j=0;j<3;j++)drawBuilding("fort"+j,race*3+j,0,ruin)}
+function fillHangar(){
+  document.querySelector("[data-page=hangar]").style.setProperty("--fleet",colors[race]);
+  $("roster").replaceChildren();
+  tabs("roster",D.fleet.slice(5*race,5*race+5).map((u,j)=>
+    '<canvas id="tiny'+j+'" width="96" height="80" aria-hidden="true"></canvas><span><small>'+n2(j+1)+'</small>'+u.name[0]+'</span>'
+  ),j=>{slot=j;updateStats()});
+  for(let j=0;j<5;j++){const u=D.fleet[race*5+j];sprite("tiny"+j,96,80,u.studio[0],u.ink[0])}
+  $("roster").scrollLeft=0;
+  updateStats();forts();
+}
+function updateMotion(){
+  ["motion","atlasMotion"].forEach(id=>text(id,motion?"Pause motion":"Play motion"));
+}
+function switchMotion(){motion=!motion;updateMotion();drawChassis()}
+
+const zones=["Copper Mesa","The Gilded Vault","Suture Fen"];
+const sites=["mesa","vault","fen"];
+const terrain=[
+  "The north berm cuts ranged damage. Hold the high ground against long-range formations, then send a fast unit toward the relay.",
+  "Midfield induction coils shorten the wait between shots. Post a ranged unit on the coils and cover the approach.",
+  "Southern shoals slow everyone except each fleet’s first chassis. Send a scout south or keep your heavier units north."
+];
+function atlasModels(){
+  drawBuilding("landmark",9+place);
+  drawBuilding("uplink",12+place,owner);
+}
+function atlas(){
+  const key=sites[place]+"-"+["home","mid","enemy"][point];
+  const label=zones[place]+", "+["allied base","uplink","enemy base"][point];
+  text("location",zones[place]);
+  text("terrain",terrain[place]);
+  text("landmarkName",["Mesa windmill","Vault observatory","Fen garden"][place]);
+  $("landmark").setAttribute("aria-label",$("landmarkName").textContent);
+  $("uplink").setAttribute("aria-label",["Neutral","Allied","Enemy"][owner]+" relay");
+  $("after").src=D.shots[key];$("after").alt="Lantern, "+label;
+  $("oldShot").hidden=!D.old[key];
+  if(D.old[key]){
+    $("before").src=D.old[key];$("before").alt="Aurora, "+label;
+    text("compareNote","Matched camera stops from separate emulator runs. Patrol placement and animation phase can differ between builds.");
+  }else{
+    $("comparison").style.gridTemplateColumns="minmax(0,660px)";
+    text("compareNote","Current footage only. The earlier camera tour was unavailable when this guide was built.");
+  }
+  atlasModels();
+}
+const lessons=[
+  ["map-map","Field map · 40 against 40","Find your unit","A white bracket marks the selection. Teal symbols identify allies and red symbols mark enemies. The shape shows the chassis role. The map keeps running at quarter speed.",[
+    ["L","Toggle the map in Free Skirmish or Stormfront."],["Z","Toggle the map during a campaign wave. Story units fight automatically."],["C","Cycle through living units in skirmishes."],["Y","Pause and open Command."]]],
+  ["map-post","Stormfront · Flight posted","Take the relay","Give orders from the field or the live map. Choose a single unit for a precise hold or send the whole flight.",[
+    ["D-pad","Aim in screen directions."],["R","Center your aim on the active Stormfront relay."],["X","Switch between one unit and the whole flight."],["A","Post the selection to defend the target point."],["B","Release the hold and resume the attack."],["Z","Track the selected unit in skirmishes."]]],
+  ["menu-armory","Aurelian Court · Armory","Inspect a refit","Press C during deployment. The left column shows the installed chassis or the stock version. The right column shows the proposed loadout.",[
+    ["← →","Browse chassis."],["↑ ↓","Switch between standard and specialist kits."],["Z","Cycle through four studio views and live animation."],["L R","Rotate the live model by one heading."],["A","Equip for your next purchase."],["X","Pay to refit the occupied cell."]]],
+  ["menu-works","Aurelian Court · Base Works","Choose an upgrade","Open Base Works with X in deployment. Compare the current and upgraded ratings and check how much requisition will remain.",[
+    ["↑ ↓","Choose the sentry, battery, income relay or a fleet doctrine."],["A","Purchase the upgrade. A defense upgrade restores its hull."],["B","Return to the deployment grid."],["Start","Launch the wave from deployment."]]],
+  ["crowd-02-dense-engagement","Marrow Choir · Mirror match","Read the front line","The two sides can use the same fleet. Look for the teal ally marks and red enemy marks above the sprites. The selected unit has a separate outline.",[
+    ["L","Pull back to the live map when formations overlap."],["C","Check the selected unit’s identity and remaining hull."],["B","Release an idle defender to press the attack."],["Y","Pause before saving the battle."]]],
+  ["win-result","Suture Fen · End of wave three","Secure three locks","Hold the relay uncontested for a net 30 ticks to score a point and two requisition. A lock lasts 120 ticks. If both fleets are still standing, the relay moves.",[
+    ["R","Aim at the new site."],["A","Post a defender. Keep some of your flight free to fight."],["Start","Launch after regrouping or return to orbit from the result screen."]]]
+];
+function orders(){
+  const [key,caption,title,copy,keys]=lessons[lesson];
+  $("lessonPic").src=D.shots[key];$("lessonPic").alt=caption;
+  text("lessonCaption",caption);
+  $("instructions").innerHTML="<h3>"+title+"</h3><p>"+copy+'</p><dl class="binds">'+keys.map(([key,note])=>
+    "<dt><kbd>"+key+"</kbd></dt><dd>"+note+"</dd>").join("")+"</dl>";
+}
+function movies(){
+  text("film",films?"Show stills":"Play clips");
+  D.clips.forEach((clip,i)=>{$("movie"+i).src=clip[films&&page==="orders"?"movie":"still"]});
+}
+const setups=[
+  ["story-chart","Meridian Union · Campaign","Chart a route",[
+    ["Choose Campaign","Press Start at the registry. Pick a destination with the D-pad and confirm with A."],
+    ["Read the dispatch","Press A to deploy. Move to a free cell, buy with A and begin the wave with Start."],
+    ["Break the outer sentry","Use Z to check the map. An uncontested uplink earns two requisition. Breach the outer sentry to unlock your second chassis."]
+  ]],
+  ["win-settings","Meridian Union · Stormfront","Race for three relays",[
+    ["Choose Stormfront","Press Up once from Campaign. Change rival with B and theater with L or R. Confirm with Start."],
+    ["Build a mixed patrol","Press C to choose a chassis and kit. Return to the grid, place with A and launch with Start."],
+    ["Contest the relay","Press R to aim and A to post. First to three locks wins. Destroying the enemy core also ends the match."]
+  ]],
+  ["crowd-03-burst","Marrow Choir · Free orders","Practice in Free Skirmish",[
+    ["Choose Free Skirmish","Press Down once from Campaign. Choose the theater with L or R and deploy with Start."],
+    ["Try any loadout","Every chassis and specialist kit is available. Use C to inspect your next purchase and X to open Base Works."],
+    ["Push to the core","Release posted units with B. Take out the outer sentry, inner battery and core in order. Base damage carries across waves."]
+  ]],
+  ["menu-expedition","Prism Front · Flight desk","Fly a direct-control sortie",[
+    ["Open Prism Front","Press Y from the registry or star chart. Scan with the D-pad and press A to deploy."],
+    ["Lead your wing","Use the D-pad to steer, B to change lead and C to plot through a pass."],
+    ["Time your ability","Press A near the objective for the Meridian repair, Court shield or Choir rupture. Follow each mission’s briefing."]
+  ]]
+];
+function instructions(){
+  const [key,caption,title,items]=setups[tab];
+  $("startPic").src=D.shots[key];$("startPic").alt=caption;
+  text("startCaption",caption);text("modeTitle",title);
+  $("steps").innerHTML=items.map(([title,note])=>"<li><b>"+title+"</b><p>"+note+"</p></li>").join("");
+}
+function pct(a,b){return (100*a/b).toFixed(1)+"%"}
+function pretty(n){return n.toLocaleString("en-US")}
+function sum(list){return list.reduce((a,b)=>a+b,0)}
+function chart(id,title,set){
+  const crowd=id==="spacing", count=set[0].games/3;
+  $(id).innerHTML=title.map((label,i)=>{
+    const bars=set.map((row,j)=>{
+      const share=crowd?pct(row.close,row.bodies):pct(row.wins[i],count);
+      return '<div class="track"><i style="width:'+share+'"></i><span class="num"><span class="visually-hidden">'+(j?"Lantern":"Aurora")+' </span>'+share+'</span></div>';
+    }).join("");
+    return '<div class="matchup"><div class="row"><strong>'+label+'</strong><small>'+(crowd?"Lower is better":pretty(count)+" games each")+'</small></div>'+bars+'</div>';
+  }).join("");
+}
+function balance(){
+  const pairs=D.balance.map(d=>d[mode?"storm-paired":"paired"]);
+  const adaptive=D.balance.map(d=>d[mode?"storm":"as-played"]);
+  const now=pairs[1],total=now.games+adaptive[1].games;
+  chart("pairs",["Meridian vs Court","Meridian vs Choir","Court vs Choir"],pairs);
+  chart("adaptive",races,adaptive);
+  chart("spacing",["Crowded positions"],pairs);
+  $("density").innerHTML="In the even-budget matchups, nearby allies crowded <b>"+pct(pairs[0].close,pairs[0].bodies)+"</b> of sampled positions in Aurora and <b>"+pct(now.close,now.bodies)+"</b> in Lantern. This measures formation spacing. It does not predict exactly how many pixels a unit will cover.";
+  const low=pct(Math.min(...now.wins),now.games/3),high=pct(Math.max(...now.wins),now.games/3);
+  $("recap").innerHTML='The three Lantern matchups range from <strong>'+low+' to '+high+'</strong> across '+pretty(now.games)+' paired games.';
+  $("adaptiveRecap").innerHTML='The scripted player won <strong>'+sum(adaptive[1].wins)+' of '+pretty(adaptive[1].games)+'</strong> games in Lantern, up from '+sum(adaptive[0].wins)+' in Aurora.';
+  text("adjustment",mode?"A faster opening race":"Spacing and staying power");
+  text("balanceNotes",mode?
+    "Each chassis approaches at scout speed until its first volley. Suture Fen still slows heavy units. This gives slower fleets a chance to fight for the first lock.":
+    "In Free Skirmish, Prism Fangs begin with four shield points and Bombards with two. Vesper Harp arcs lose power on successive jumps.");
+  text("balanceMore",mode?
+    "The first Meridian and Court patrols now start farther apart. A trailing fleet gets four extra requisition at regroup. A comeback still depends on reaching and holding the next site.":
+    "Autonomous units can sidestep a teammate to make room on approach. Active orders keep their target. The Harp and Pod have wider secondary effects against packed groups.");
+  text("method","Each build used 25 deployment layouts across three theaters. The paired set swaps sides and crosses three purchasing doctrines. The CPU test uses "+(mode?"every opposing fleet, including mirrors.":"both other fleets on their home terrain."));
+  $("measures").innerHTML=[["Matches per build",pretty(total)],["Longest Lantern game",Math.max(now.longest,adaptive[1].longest)+" waves"],["Unfinished games","0"]].map(([k,v])=>'<div class="breakdown"><span>'+k+'</span><b>'+v+'</b></div>').join("");
+}
+
+function navigate(){
+  const route=location.hash.slice(1);
+  page=["hangar","theaters","orders","balance","play"].includes(route)?route:"hangar";
+  for(const p of all(".page"))p.hidden=p.dataset.page!==page;
+  for(const link of all("#nav a,.help")){
+    const active=link.hash==="#"+page;
+    link.classList.toggle("active",active);
+    if(active)link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  if(page==="theaters")atlas();
+  if(page==="orders")orders();
+  if(page==="balance")balance();
+  if(page==="play")instructions();
+  movies();window.scrollTo(0,0);
+}
+function frame(time){
+  if(time-previous>47){
+    if(motion&&!document.hidden){
+      clock+=Math.min(128,time-previous);
+      if(page==="hangar"){
+        if(view)drawChassis();
+        if(!ruin)forts();
+      }
+      if(page==="theaters")atlasModels();
+    }
+    previous=time;
+  }
+  requestAnimationFrame(frame);
+}
+function boot(){
+  tabs("fleets",races.map((r,i)=>seal(i)+'<span>'+r.split(" ")[0]+'<span class="suffix"> '+r.split(" ")[1]+'</span></span>'),i=>{race=i;slot=0;fillHangar()});
+  tabs("reels",["Studio","March","Attack"],i=>{view=i;origin=clock;lastPose=i===2?13:i;chooseAngle(0)});
+  tabs("kits",["Standard","Specialist","Ace"],i=>{kit=i;updateStats()});
+  tabs("fortMode",["Active","Ruins"],i=>{ruin=i;forts()});
+  $("forts").innerHTML=[
+    ["Outer sentry","The first target of a siege. Upgrade its hull and firepower to buy your formation time."],
+    ["Inner battery","The last defense before the core. Its damage carries over to the next wave."],
+    ["Command core","Destroy the opposing core to win a skirmish. An intact outer defense protects it."]
+  ].map(([title,note],i)=>'<figure><div class="pod"><canvas id="fort'+i+'" aria-label="'+title+'" role="img"></canvas></div><figcaption class="block"><h3>'+title+'</h3><p>'+note+'</p></figcaption></figure>').join("");
+  $("films").innerHTML=[
+    ["Horizon Array","A bright tracer follows the coil shot from the muzzle into the opposing Crown Lance."],
+    ["Vesper Harp","Follow two jumps from the first impact. The shield rings show which three targets took the hit."],
+    ["Rift Stag","Watch the sweep across the contact point when the Stag closes with a Prism Fang."]
+  ].map(([title,note],j)=>'<figure><img class="shot" id="movie'+j+'" alt="'+title+' in a controlled encounter"><figcaption class="block"><h3>'+title+'</h3><p>'+note+'</p></figcaption></figure>').join("");
+  $("prev").onclick=()=>chooseAngle(-1);$("next").onclick=()=>chooseAngle(1);
+  scrubber.oninput=()=>{lastPose=Number(scrubber.value);drawChassis()};
+  $("motion").onclick=$("atlasMotion").onclick=switchMotion;
+  $("film").onclick=()=>{films=!films;movies()};
+  tabs("theaterPick",["Mesa","Vault","Fen"],i=>{place=i;atlas()});
+  tabs("point",["Home","Midfield","Enemy"],i=>{point=i;atlas()});
+  tabs("owner",["Neutral","Ally","Enemy"],i=>{owner=i;atlas()});
+  tabs("lessons",["Map","Orders","Armory","Works","Crowds","Victory"],i=>{lesson=i;orders()});
+  tabs("balancePick",["Free Skirmish","Stormfront"],i=>{mode=i;balance()});
+  tabs("modes",["Campaign","Stormfront","Free","Prism Front"],i=>{tab=i;instructions()});
+  $("key").innerHTML=roleNames.map((label,i)=>"<span>"+glyph(i)+label+"</span>").join("");
+  races.forEach((label,i)=>{
+    const card=document.createElement("figure");
+    const reward=D.fleet[i*5].name[2];
+    card.innerHTML='<img class="shot" src="'+D.shots["ace-"+i]+'" alt="'+reward+' in the Armory"><figcaption class="label">'+reward+'<button class="textbutton">Inspect →</button></figcaption>';
+    card.querySelector("button").setAttribute("aria-label","Inspect "+reward);
+    card.querySelector("button").onclick=()=>{
+      race=i;slot=0;kit=2;view=studio=heading=0;
+      pick("fleets",i);pick("reels",0);fillHangar();location.hash="hangar";
+    };
+    $("rewards").append(card);
+  });
+  text("hash",D.hash);
+  window.addEventListener("hashchange",navigate);
+  window.addEventListener("keydown",event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||page!=="hangar"||event.target===scrubber)return;
+    if(event.key==="ArrowLeft" || event.key==="ArrowRight"){
+      event.preventDefault();chooseAngle(event.key==="ArrowRight"?1:-1);
+    }
+  });
+  flag.addEventListener("change",e=>{
+    motion=films=!e.matches;updateMotion();drawChassis();movies();
+  });
+  updateMotion();fillHangar();navigate();requestAnimationFrame(frame);
+}
+boot();
+</script>
+</body>
+</html>

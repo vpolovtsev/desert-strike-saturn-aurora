@@ -15,9 +15,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 # Actual RGB555 pigments, expanded as in native Mednafen snapshots.
-INK = [(240,232,192), (232,232,208), (232,232,192)]
-MUTED = [(168,184,152), (168,176,200), (152,200,160)]
-TRIM = [(184,136,56), (200,160,80), (112,184,144)]
+INK = [(248,248,240)] * 3
+MUTED = [(40,232,224), (248,192,72), (112,248,152)]
+TRIM = MUTED
 
 
 def fonts():

@@ -1,0 +1,8 @@
+[
+  {"wait_ms":18100,"key":"START"},
+  {"wait_ms":1550,"key":"C"},
+  {"wait_ms":3550,"state":"ruins-home","capture":"ruins-home"},
+  {"key":"R"},
+  {"wait_ms":2600,"key":"R"},
+  {"wait_ms":2950,"state":"ruins-enemy","capture":"ruins-enemy"}
+]

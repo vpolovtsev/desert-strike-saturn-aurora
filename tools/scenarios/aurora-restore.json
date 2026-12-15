@@ -1,7 +1,7 @@
 [
-  {"wait_ms":16200,"key":"START"},
+  {"wait_ms":18100,"key":"START"},
   {"wait_ms":1550,"key":"C"},
-  {"wait_ms":1750,"capture":"restore"},
+  {"wait_ms":3000,"capture":"restore"},
   {"wait_ms":700,"capture":"second"},
   {"wait_ms":700,"capture":"third"},
   {"wait_ms":950,"capture":"fourth"}

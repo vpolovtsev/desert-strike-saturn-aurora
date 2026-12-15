@@ -5,7 +5,6 @@ import struct
 from PIL import Image
 
 import cel_codec
-from ink_fleet import pose
 
 ROOT = Path(__file__).resolve().parents[1]
 W, H, KEYS = 48, 40, 16
@@ -116,6 +115,8 @@ def colorize(im, clut):
 
 
 def main():
+    # Legacy renderer retained for comparisons with the pre-Lantern game.
+    from ink_fleet import pose
     blob = (ROOT/"assets/chassis-inks.bin").read_bytes()
     if len(blob) != 15*32:
         raise ValueError("expected fifteen original chassis CLUTs")
@@ -130,9 +131,11 @@ def main():
     wings = pack_bank(records, metadata)
     turn_bank = pack_bank(turns, metadata)
     cuts = allocate_cuts(metadata)
+    out=ROOT/"build"/"candidates"/"legacy"
+    out.mkdir(parents=True,exist_ok=True)
     for name, data in (("wing-frames.bin", wings), ("union-turns.bin", turn_bank),
                        ("field-cuts.bin", cuts)):
-        (ROOT/"assets"/name).write_bytes(data)
+        (out/name).write_bytes(data)
     qa = ROOT/"build/qa/ink-wing"
     qa.mkdir(parents=True, exist_ok=True)
     frames = []

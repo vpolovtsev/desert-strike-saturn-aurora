@@ -26,6 +26,7 @@ static Field *boxAt(int x,int y) {
     return 0;
 }
 static const Glyph *shape(unsigned char c,int face) {
+    if (face==UI_VALUE && c>='0' && c<='9') return readout+c-'0';
     if (face==UI_TITLE) {
         if (c>='a' && c<='z') c-=32;
         if (c>='A' && c<='Z') return &deckCaps[c-'A'];

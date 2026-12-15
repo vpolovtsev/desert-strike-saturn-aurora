@@ -3,6 +3,8 @@
 #include <sgl.h>
 #include "battle.h"
 enum { ART_PHASE=12, ART_CHART=15 };
+/* Lower depth draws later. Keep every effect behind the map (81..92). */
+enum { Z_MAP_BACK=92, Z_CHARGE=94, Z_SWEEP=95, Z_PILOT=96, Z_PARTICLE=97 };
 /* Type-0 VDP2: PR=1 selects priority 3, CC=1..4 selects the weight.
    Direct RGB chassis keep PR=0 (priority 4). */
 enum {
@@ -28,7 +30,9 @@ void backdropMotion(unsigned frame);
 void present(void);
 void paintUnits(void);
 void arena(unsigned frame);
+void arenaForPilot(unsigned frame,int pilot);
 void deploymentGrid(int column,int row,int kind,int variant,int moving);
+void tacticalMap(Point target,int selected,int skirmish);
 void fieldCursor(Point target,int selected,int wing);
 void panel(int x, int y, int w, int h, int accent);
 void clearText(void);
@@ -43,7 +47,8 @@ void terrainScarsPalette(const volatile Uint16 *stone);
 int depthAt(Point p);
 void portrait(int race, int kind, int variant);
 const Uint16 *acePalette(int race);
-void armoryCard(int race, int kind, int variant, int view, int pose);
+void armoryPresent(void);
+void armoryCard(int race, int kind, int variant, int view, int pose, int facing);
 void routeChart(int race, int chapter);
 void radar(void);
 void effectsInit(void);

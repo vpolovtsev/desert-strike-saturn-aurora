@@ -1,0 +1,12 @@
+[
+  {"wait_ms":18100,"key":"START"},
+  {"wait_ms":1450,"key":"C"},
+  {"wait_ms":1750,"capture":"rest"},
+  {"wait_ms":180,"capture":"windup"},
+  {"wait_ms":45,"state":"arc0","capture":"shot0"},
+  {"wait_ms":45,"state":"arc1","capture":"shot1"},
+  {"wait_ms":45,"state":"arc2","capture":"shot2"},
+  {"wait_ms":45,"state":"arc3","capture":"shot3"},
+  {"wait_ms":45,"state":"arc4","capture":"shot4"},
+  {"wait_ms":160,"capture":"contact"}
+]

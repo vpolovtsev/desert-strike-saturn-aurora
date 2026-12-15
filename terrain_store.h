@@ -15,6 +15,10 @@ typedef struct {
 } MotionClip;
 enum { MOTION_POSES=32 };
 #define FORT_MOTION_DATA ((const unsigned char *)0x00250000)
+/* The terrain relief staging plane and the 7 KiB panel scratch end
+   below this address. SatLink retains 0x002e0000 through 0x002fffff. */
+#define BEARING_BASE 0x002c2000
+#define BEARING_DATA ((const unsigned char *)BEARING_BASE)
 #define NEUTRAL_MOTION_DATA ((const unsigned char *)0x0026a000)
 
 #endif

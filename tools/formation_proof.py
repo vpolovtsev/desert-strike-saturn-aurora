@@ -3,7 +3,7 @@
 Usage: python tools/formation_proof.py RUN
 Writes formation-raster.json and formation-raster.png in RUN. The preview
 shows the best movie frame on the left and the composed chassis on black on
-the right; the comparison is limited to field rows 26 through 161.
+the right; the comparison is limited to field rows 27 through 163.
 """
 from pathlib import Path
 import gzip
@@ -15,13 +15,14 @@ import cv2
 import numpy as np
 
 import groundglass_ground
-from sortie_proof import field_bank
+from lantern_layout import BASE, PAIRS, RECORDS, SLOTS, active_records, turn_bank
+from sortie_proof import POSES, field_bank
 from terrain_proof import native, rgb555
 from flight_probe import load_symbols, ram_words, region
 
 
 WIDTH, HEIGHT = 320, 224
-FIELD_TOP, FIELD_BOTTOM = 26, 162
+FIELD_TOP, FIELD_BOTTOM = 27, 164
 VRAM_SIZE = 0x80000
 
 
@@ -39,7 +40,7 @@ def read_commands(path):
     commands = []
     address, stack, visited = 0, [], set()
     while True:
-        if address in visited or address < 0 or address + 32 > VRAM_SIZE:
+        if address in visited or address < 0 or address + 32 > BASE:
             raise ValueError(f'invalid or cyclic VDP1 command link at {address:#x}')
         visited.add(address)
         q = struct.unpack_from('<16H', vram, address)
@@ -65,29 +66,37 @@ def read_commands(path):
 
 def verify_installed(vram,site=35):
     """Match exactly one resident pair's active crops against source cels."""
-    from ink_wing import PAIRS, active_records
     assets = Path(__file__).resolve().parents[1] / 'assets'
     memory = np.frombuffer(vram, dtype='<u2').astype('>u2').tobytes()
     cuts = (assets / 'field-cuts.bin').read_bytes()
-    if len(cuts) != 3 * 24 * 8:
+    if len(cuts) != len(PAIRS) * RECORDS * 8:
         raise ValueError('wrong field crop count')
     groups = field_bank((assets / 'wing-frames.bin').read_bytes(), 15)
-    groups.extend(field_bank((assets / 'union-turns.bin').read_bytes(), 9))
+    groups.extend(turn_bank(groups))
+    if len(groups) != RECORDS:
+        raise ValueError('wrong installed bearing count')
     matches = []
     for bank, pair in enumerate(PAIRS):
         valid = True
+        active = set(active_records(pair))
+        occupied = []
         for record, (palette, keys) in enumerate(groups):
             x, y, w, h, base, step = struct.unpack_from(
-                '>4B2H', cuts, (bank * 24 + record) * 8)
-            if record not in active_records(pair):
+                '>4B2H', cuts, (bank * RECORDS + record) * 8)
+            if record not in active:
                 if any((x, y, w, h, base, step)):
                     valid = False
                     break
                 continue
-            address = 0x40000 + base * 8
-            if not w or not h or address % 32 or step * 8 < w * h // 2:
+            address = BASE + base * 8
+            end = address + 32 + POSES * step * 8
+            if (not w or not h or w % 8 or x + w > 48 or y + h > 40 or len(keys) != POSES
+                    or address % 32 or step * 8 < w * h // 2
+                    or not any(lo <= address < end <= hi for lo, hi in SLOTS)
+                    or any(address < hi and lo < end for lo, hi in occupied)):
                 valid = False
                 break
+            occupied.append((address, end))
             if memory[address:address + 32] != palette.astype('>u2').tobytes():
                 valid = False
                 break
@@ -108,7 +117,7 @@ def verify_installed(vram,site=35):
     bank, pair = matches[0]
     counts = {'chassis': 0, 'specialist': 0, 'scenery': 0}
     counts['chassis'] = sum(
-        32 + struct.unpack_from('>H', cuts, (bank * 24 + i) * 8 + 6)[0] * 16 * 8
+        32 + struct.unpack_from('>H', cuts, (bank * RECORDS + i) * 8 + 6)[0] * POSES * 8
         for i in active_records(pair))
     ground = groundglass_ground.installed_bytes((assets / 'groundglass-ground.bin').read_bytes(),site)
     def check(address, data, label):
@@ -119,6 +128,8 @@ def verify_installed(vram,site=35):
     if len(ordnance) != 96 + (7 + 3*12)*128:
         raise ValueError('wrong ordnance atlas size')
     check(0x76000, ordnance, 'scenery')
+    check(0x67000, (assets / 'charge.bin').read_bytes(), 'scenery')
+    check(0x74be0, (assets / 'streaks.bin').read_bytes(), 'scenery')
     check(0x77c20, ground[7200:14400], 'scenery')
     check(0x69a20, (assets / 'specialist-cluts.bin').read_bytes(), 'specialist')
     # Both resident animation slots must be intact authored phases. They need
@@ -137,14 +148,44 @@ def verify_installed(vram,site=35):
     check(0x68a00, props[:len(props)//2], 'scenery')
     check(0x7ee00, props[len(props)//2:], 'scenery')
     return {'pair': list(pair), 'bank': bank,
-            'poses': len(active_records(pair)) * 16, 'exact_bytes': counts}
+            'poses': len(active_records(pair)) * POSES, 'exact_bytes': counts}
 
 
 def is_body(q):
     src = q[4] * 8
-    return (q[0] & 15) in (0, 2) and q[2] == 0x88 and (
-        0x40000 <= src < 0x5c400 or 0x61c00 <= src < 0x67600 or
-        0x7c3c0 <= src < 0x7ee00)
+    return ((q[0] & 15) in (0, 2) and q[2] in (0x88, 0x8c) and
+            any(lo <= src < hi for lo, hi in SLOTS))
+
+
+def horizontal_light(base, endpoints):
+    """Apply one or more pairs of RGB555 endpoint values to an entire cel."""
+    # All widths are even and wider than the light ramp. Nearest-integer
+    # VDP1 interpolation between the first and last texel never hits a tie.
+    # Calculate on the full screen-facing row before viewport clipping.
+    length = base.shape[1] - 1
+    x = np.arange(length + 1, dtype=np.int32)
+    lit = np.zeros((len(endpoints), *base.shape), dtype=np.uint16)
+    a, b = np.asarray(endpoints, dtype=np.int32).T[:, :, None, None]
+    for shift in (0, 5, 10):
+        left, right = (a >> shift) & 31, (b >> shift) & 31
+        if np.any(abs(left - right) > length):
+            raise ValueError('Gouraud range exceeds normal sprite width')
+        bias = (left*(length-x) + right*x + length//2)//length - 16
+        values = ((base >> shift) & 31).astype(np.int32) + bias
+        lit |= np.clip(values, 0, 31).astype(np.uint16) << shift
+    return lit
+
+
+def chassis_colors(vram, q, indices):
+    """Resolve normal 4bpp bodies, including the horizontal light from weather.inc."""
+    palette = np.frombuffer(vram, dtype='<u2', count=16, offset=q[3]*8) & 32767
+    base = palette[indices]
+    if not q[2] & 4:
+        return base
+    a, b, c, d = struct.unpack_from('<4H', vram, q[14]*8)
+    if a != d or b != c:
+        raise ValueError('expected a horizontal chassis Gouraud table')
+    return horizontal_light(base, [(a, b)])[0]
 
 
 def texture(vram, q):
@@ -219,8 +260,8 @@ def compose(vram, commands):
                 clut = q[3] * 8
                 if clut + 32 > VRAM_SIZE:
                     raise ValueError('chassis CLUT outside VDP1 VRAM')
-                palette = np.frombuffer(vram, dtype='<u2', count=16, offset=clut) & 32767
-                colors[y0:y1, x0:x1][opaque] = palette[crop[opaque]]
+                lit = chassis_colors(vram, q, indices)[y0-y:y1-y, x0-x:x1-x]
+                colors[y0:y1, x0:x1][opaque] = lit[opaque]
                 owner_view[opaque] = number
             continue
         # Rasterize the actual polygon or the opaque warped texture, rather
@@ -314,11 +355,14 @@ def formation_state(run):
     state = run / '02-dense-engagement.mc0'
     game = region(ram_words(state), symbols['game'], 3232)
     deployed = list(struct.unpack_from('>2i', game, 96))
+    locale = struct.unpack_from('>i', game, 44)[0]
+    if locale not in range(3):
+        raise ValueError(f'invalid theater {locale}; check release map')
     if any(n < 0 or n > 40 for n in deployed):
         raise ValueError(f'invalid deployed counts {deployed}; check release map')
     live = [sum(struct.unpack_from('>h', game, 264 + 36 * (side * 40 + i) + 20)[0] > 0
                 for i in range(deployed[side])) for side in range(2)]
-    return {'deployed': deployed, 'live': live,
+    return {'deployed': deployed, 'live': live, 'locale': locale,
             'killed': [deployed[i] - live[i] for i in range(2)],
             'link_map': str(cue.with_suffix('.map'))}
 
@@ -341,7 +385,7 @@ def main(run):
     coverage = matched / expected
     report = {
         'snapshot_frame': snapshot, 'search_frames_inclusive': list(window),
-        'installed': verify_installed(vram),
+        'installed': verify_installed(vram, 33+state['locale']),
         'best_frame': frame_number, 'game_state': state,
         'crest_commands_by_side': crests,
         'normal_body_commands': len(normal), 'idle_half_commands': len(halves),

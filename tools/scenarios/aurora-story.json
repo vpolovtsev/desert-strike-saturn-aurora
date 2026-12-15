@@ -1,12 +1,14 @@
 [
-  {"wait_ms":17400,"capture":"title"},
+  {"wait_ms":18100,"capture":"title"},
   {"key":"START"},{"wait_ms":1650,"capture":"fleet"},
   {"key":"START"},{"wait_ms":1600,"capture":"chart"},
   {"key":"A"},{"wait_ms":1000,"capture":"launch"},
-  {"wait_ms":14500,"capture":"brief"},
+  {"wait_ms":15900,"capture":"brief"},
   {"key":"A"},{"wait_ms":1500,"capture":"deployment"},
   {"key":"A"},{"key":"RIGHT"},{"key":"A"},{"key":"RIGHT"},{"key":"A"},
   {"wait_ms":600,"key":"START"},
-  {"wait_ms":3500,"capture":"field"},
+  {"wait_ms":2120,"capture":"field"},{"key":"Z"},
+  {"wait_ms":390,"capture":"map"},{"key":"Z"},
+  {"wait_ms":920,"capture":"return"},
   {"key":"FAST","hold_ms":9500},{"wait_ms":800,"capture":"after"}
 ]

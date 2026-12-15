@@ -1,13 +1,13 @@
 [
- {"wait_ms":16400,"capture":"patrol-a"},
+ {"wait_ms":17700,"capture":"patrol-a"},
  {"wait_ms":1400,"capture":"patrol-b"},
  {"wait_ms":1700,"capture":"patrol-c"},
  {"key":"START"},{"wait_ms":1700,"key":"UP"},{"wait_ms":650,"key":"A"},
- {"wait_ms":3800,"key":"Y"},{"wait_ms":700,"key":"DOWN"},{"key":"A"},
+ {"wait_ms":4600,"key":"Y"},{"wait_ms":700,"key":"DOWN"},{"key":"A"},
  {"wait_ms":800,"capture":"save-a"},{"key":"B"},
  {"wait_ms":650,"key":"START"},{"wait_ms":500,"key":"R"},
  {"wait_ms":900,"key":"Y"},{"wait_ms":600,"key":"DOWN"},{"key":"A"},
  {"wait_ms":800,"capture":"save-b"},{"key":"DOWN"},{"key":"A"},
- {"wait_ms":500,"capture":"live"},{"wait_ms":1600,"capture":"fight"},
+ {"wait_ms":1600,"capture":"live"},{"wait_ms":1600,"capture":"fight"},
  {"wait_ms":2500,"capture":"lock"},{"wait_ms":3100,"capture":"regroup"}
 ]

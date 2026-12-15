@@ -1,6 +1,6 @@
 [
-  {"wait_ms":14000,"key":"START"}, {"wait_ms":1000,"key":"C"},
-  {"wait_ms":1750,"state":"field-before","capture":"field-before"},
+  {"wait_ms":18100,"key":"START"}, {"wait_ms":1450,"key":"C"},
+  {"wait_ms":2700,"state":"field-before","capture":"field-before"},
   {"key":"Y"}, {"wait_ms":800,"state":"hold-a","capture":"hold-a"},
   {"key":"DOWN"}, {"wait_ms":400,"state":"hold-b","capture":"hold-b"},
   {"wait_ms":1000,"state":"hold-c","capture":"hold-c"},

@@ -1,5 +1,5 @@
 [
-  {"wait_ms":14000,"key":"START"}, {"wait_ms":350,"key":"C"},
-  {"wait_ms":500,"capture":"02-dense-engagement"}, {"state":"02-dense-engagement"},
+  {"wait_ms":15700,"key":"START"}, {"wait_ms":1450,"key":"C"},
+  {"wait_ms":1570,"capture":"02-dense-engagement"}, {"state":"02-dense-engagement"},
   {"wait_ms":800,"capture":"03-dense-salvo"}, {"state":"03-dense-salvo"}
 ]

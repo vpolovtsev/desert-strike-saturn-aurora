@@ -4,6 +4,14 @@
    Flight Text: seven-pixel cap height, x-height five, two-pixel descenders.
    Deck Capitals: nine-pixel solid display forms with cut shoulders. */
 typedef struct { unsigned char w, row[9]; } Glyph;
+/* Fixed-pitch HUD figures with heavier stems and open counters. */
+static const Glyph readout[10]={
+ {5,{14,27,27,27,27,27,14}}, {5,{4,12,28,12,12,12,31}},
+ {5,{30,19,3,6,12,24,31}}, {5,{30,3,3,14,3,3,30}},
+ {5,{6,14,22,22,31,6,6}}, {5,{31,24,24,30,3,3,30}},
+ {5,{14,24,24,30,27,27,14}}, {5,{31,3,6,6,12,12,12}},
+ {5,{14,27,27,14,27,27,14}}, {5,{14,27,27,15,3,3,14}}
+};
 #define G(c,w,...) [(c)-32]={w,{__VA_ARGS__}}
 static const Glyph textFace[95]={
  G(' ',3,0),G('!',1,1,1,1,1,1,0,1),G('"',3,5,5),G('#',5,10,10,31,10,31,10,10),

@@ -21,12 +21,12 @@ static int rival;
 static int node, dock, travel, variant, moving = -1, dirtyLog;
 static int manual, reel, reelPreview;
 static int previousKind, previousVariant;
-static int armoryView, dossierDirty;
+static int armoryView, armoryHeading, dossierDirty;
 static int reveal;
 static const char *message = "";
 static unsigned frame,registryStart,heldFrame;
 static int follow,panSpeed,inspectBase;
-static int selected,wing,attached;
+static int selected,wing,attached,chartOpen,chartLabels;
 static Point cursor;
 static int bound(int v,int low,int high) { return v<low?low:v>high?high:v; }
 static void selectField(int first) {
@@ -50,7 +50,23 @@ static void helm(Uint16 down,Uint16 press) {
         cursor=activeRelay();
         attached=0;
     }
-    if (selected<0) return;
+    if (selected<0) {
+        if (stormMode()) { cursor=activeRelay(); attached=0; }
+        else {
+            /* Free skirmish can continue for a long siege after the last
+               ally falls. Keep the foremost survivor and next gate in view. */
+            int lead=LENGTH+1;
+            for (int i=0;i<game.count[1];i++) {
+                const Vehicle *enemy=&game.field[1][i];
+                if (enemy->hp>0 && enemy->position.u<lead) {
+                    lead=enemy->position.u;
+                    cursor=enemy->position;
+                    attached=1;
+                }
+            }
+        }
+        return;
+    }
     if (press&PER_DGT_TX) wing=!wing;
     if (press&PER_DGT_TZ) attached=1;
     if (attached) cursor=game.field[0][selected].position;
@@ -60,8 +76,8 @@ static void helm(Uint16 down,Uint16 press) {
        pixels as horizontal aim, not half as many along a map diagonal. */
     if (dx || dy) {
         attached=0;
-        cursor.u=bound(cursor.u+dx+2*dy,0,LENGTH-1);
-        cursor.v=bound(cursor.v-dx+2*dy,0,FIELD_WIDTH-1);
+        cursor.u=bound(cursor.u+(chartOpen?4*dx:dx+2*dy),0,LENGTH-1);
+        cursor.v=bound(cursor.v+(chartOpen?4*dy:2*dy-dx),0,FIELD_WIDTH-1);
     }
     if (press&PER_DGT_TA) { fieldOrder(wing?-1:selected,cursor); attached=0; }
     if (press&PER_DGT_TB) { fieldRelease(wing?-1:selected); attached=1; }
@@ -71,6 +87,7 @@ static unsigned resultStart;
 
 static void change(enum Screen next) {
     screen = next;
+    chartOpen=chartLabels=0;
     menuAlpha(next==FLEET || next==CHART || next==BRIEF ||
               next==LOADOUT || next==WORKS || next==COMMAND || next==RESULT);
     choice = 0;
@@ -85,7 +102,7 @@ static void change(enum Screen next) {
    Resubmit the held world even on the sync which pins the outgoing HUD. */
 static void heldWorld(void) {
     backdropMotion(heldFrame);
-    arena(heldFrame);
+    arenaForPilot(heldFrame,game.fighting && skirmish ? selected : -1);
     effectsDraw(0);
 }
 static void fieldOverlay(enum Screen next) {
@@ -103,6 +120,10 @@ static void enterField(void) {
     moving = -1;
     variant = 0;
     wing=0; selectField(0);
+    if (selected<0 && skirmish) {
+        attached=0;
+        cursor=stormMode()?activeRelay():(Point){LENGTH/2,FIELD_WIDTH/2};
+    }
     if (game.fighting && skirmish && selected>=0 && game.orderU[selected]) {
         cursor=(Point){game.orderU[selected]-1,game.orderV[selected]}; attached=0;
     }
@@ -372,13 +393,20 @@ static void control(Uint16 down, Uint16 press) {
             fieldOverlay(COMMAND);
             return;
         }
+        if (game.fighting && (press&(skirmish?PER_DGT_TL:PER_DGT_TZ))) chartOpen=!chartOpen;
         if (skirmish && game.fighting) helm(down,press);
         cameraInput(down,press);
         if (game.fighting) {
+            /* The map keeps accepting orders at display cadence. Only the
+               deterministic battle clock and its particles run at 1/4. */
+            if (chartOpen && (frame&3)) return;
             effectsBefore();
             battle();
             effectsAfter();
+            if (skirmish && game.fighting && selected>=0 && game.field[0][selected].hp<=0)
+                selectField(selected+1);
             if (!game.fighting) {
+                chartOpen=chartLabels=0;
                 heldFrame=frame;
                 heldWorld();
                 int result = outcome();
@@ -399,7 +427,7 @@ static void control(Uint16 down, Uint16 press) {
             if (press & PER_DGT_TC) {
                 previousKind = kind;
                 previousVariant = variant;
-                armoryView = 1;
+                armoryView = 1; armoryHeading=0;
                 fieldOverlay(LOADOUT);
                 return;
             }
@@ -454,6 +482,10 @@ static void control(Uint16 down, Uint16 press) {
             else message = "Contract required for this kit";
         }
         if (press & PER_DGT_TZ) armoryView = (armoryView + 1) % 5;
+        if (press & (PER_DGT_TL|PER_DGT_TR)) {
+            armoryView=0;
+            armoryHeading=(armoryHeading+((press&PER_DGT_TL)?7:1))&7;
+        }
         if (press & PER_DGT_TX) {
             int before = game.credits[0];
             message = refit(0,column,row,kind,variant);
@@ -521,13 +553,35 @@ static void actions(int y,const char *a,const char *b,const char *c) {
     cockpitKey(28+w,y,w,17,b);
     if (c) cockpitKey(208,y,w,17,c);
 }
+static void chartReadout(void) {
+    if (!chartOpen && !chartLabels) return;
+    chartLabels=chartOpen;
+    int live[2]={0};
+    if (chartOpen) for (int s=0;s<2;s++)
+        for (int i=0;i<game.count[s];i++) live[s]+=game.field[s][i].hp>0;
+    left(12,38,31,UI_TEAM,chartOpen?"ALLY":"");
+    left(251,38,38,UI_ALERT,chartOpen?"ENEMY":"");
+    if (chartOpen) {
+        uiNumber(44,38,19,live[0],UI_VALUE);
+        uiNumber(289,38,19,live[1],UI_VALUE);
+    } else {
+        right(44,38,19,UI_VALUE,"");
+        right(289,38,19,UI_VALUE,"");
+    }
+    uiCaption(75,35,170,14,UI_TITLE,chartOpen?"Field map":"");
+    uiCaption(9,145,302,12,UI_HINT,!chartOpen?"":
+        !skirmish?"Z / Close     Diamond / Uplink     1/4 speed":
+        selected<0?"L / Close     Diamond / Relay     1/4 speed":
+        "L / Close     D-pad / Aim     A / Post     1/4 speed");
+}
 static void hud(void) {
+    chartReadout();
     int live=game.fighting;
     box(0,0,320,27);
-    left(9,7,49,UI_LABEL,"ALLY CORE");     uiNumber(60,7,21,game.base[0],UI_VALUE);
+    left(9,7,49,UI_TEAM,"ALLY CORE");     uiNumber(60,7,21,game.base[0],UI_VALUE);
     left(98,7,34,UI_LABEL,"WAVE");         uiNumber(130,7,19,game.wave,UI_VALUE);
-    left(163,7,27,UI_LABEL,"REQ");         uiNumber(187,7,22,game.credits[0],UI_VALUE);
-    left(226,7,58,UI_LABEL,"ENEMY CORE");  uiNumber(287,7,24,game.base[1],UI_VALUE);
+    left(163,7,27,UI_HOT,"REQ");         uiNumber(187,7,22,game.credits[0],UI_VALUE);
+    left(226,7,58,UI_ALERT,"ENEMY CORE");  uiNumber(287,7,24,game.base[1],UI_VALUE);
     /* Read inward from the field: sentry pip, battery pip, then core hull. */
     meter(9,19,55,game.base[0],24,RGB(7,28,23));
     meter(67,19,8,game.fort[0][1].hp>0,1,RGB(14,25,24));
@@ -547,21 +601,44 @@ static void hud(void) {
     const Slot *held=moving<0?0:slotAt(0,moving%COLUMNS,moving/COLUMNS);
     int k=held?held->kind:kind, alt=held?held->variant:variant;
     if (live && skirmish && selected>=0) {k=game.field[0][selected].kind; alt=game.field[0][selected].variant;}
-    box(0,164,320,60); portrait(race,k,alt); radar();
-    left(51,168,188,UI_TITLE,live && !skirmish?"Field telemetry":alt?kitName[race][k]:units[race][k].name);
+    int watching=live && skirmish && selected<0;
+    box(0,164,320,60); portrait(race,watching?-1:k,alt); radar();
+    int shield=live?(skirmish && selected>=0?game.field[0][selected].shield:0):openingShield(race,k,alt);
+    left(51,168,live && skirmish?109:132,UI_TITLE,live && !skirmish?"Battle report":
+         watching?(skirmish==2?"Regrouping":"Spectating"):alt?kitName[race][k]:units[race][k].name);
+    if (live && skirmish) {
+        left(163,169,14,UI_TEAM,shield?"SH":"");
+        if (shield) uiNumber(177,169,10,shield,UI_VALUE);
+        else right(177,169,10,UI_VALUE,"");
+        int hp=selected>=0?game.field[0][selected].hp:0;
+        left(192,169,20,UI_LABEL,watching?"":"HP");
+        if (watching) uiText(213,169,20,UI_VALUE,UI_RIGHT,"");
+        else uiNumber(213,169,20,hp,UI_VALUE);
+    }
+    if (!live) {
+        left(188,169,36,UI_TEAM,shield?"Shield":"");
+        if (shield) uiNumber(224,169,10,shield,UI_VALUE);
+        else right(224,169,10,UI_VALUE,"");
+    }
     if (live && skirmish==2) {
-        left(51,180,34,UI_LABEL,"ALLY");
-        uiNumber(83,180,10,game.seals[0]-1,UI_VALUE);
-        left(104,180,28,UI_LABEL,"FOE");
-        uiNumber(131,180,10,game.seals[1]-1,UI_VALUE);
-        left(150,180,89,UI_BODY,game.relayOwner==0?"Ally lock":
+        left(51,181,30,UI_TEAM,"ALLY");
+        uiNumber(83,181,10,game.seals[0]-1,UI_VALUE);
+        left(104,181,25,UI_ALERT,"FOE");
+        uiNumber(131,181,10,game.seals[1]-1,UI_VALUE);
+        left(150,181,89,UI_HOT,game.relayOwner==0?"Ally lock":
              game.relayOwner==1?"Enemy lock":game.relayCharge<0?"Foe claiming":
              game.relayCharge?"Claiming":"First to 3");
-        left(51,194,188,UI_HINT,wing?"R relay   A post wing   B free":"R relay   A post unit   B free");
+        left(51,194,188,UI_HINT,chartOpen?
+             (watching?"Relay watch":wing?(game.orderU[selected]?"Flight posted   B release":"Flight free   A post   R relay"):
+              game.orderU[selected]?"Posted   B release   R relay":"R relay   Z track   Y pause"):
+             watching?"L map   Watching relay":wing?(game.orderU[selected]?"L map   Flight posted   B release":"L map   R relay   Flight free"):
+             game.orderU[selected]?"L map   R relay   Holding":"L map   R relay   Z track   Y pause");
     } else if (live && skirmish) {
-        left(51,180,188,UI_BODY,wing?"Flight selected / formation orders":
+        left(51,180,188,UI_BODY,watching?"Following enemy advance":wing?(game.orderU[selected]?"Flight posted / guard formation":"Flight selected / free pursuit"):
              selected>=0 && game.orderU[selected]?"Unit posted / defend waypoint":"Unit selected / free pursuit");
-        left(51,194,188,UI_HINT,game.wave>=12?"Overtime: 32 repair volleys per hull":"D-pad aim   Z track   Y pause");
+        left(51,194,188,UI_HINT,watching?(chartOpen?"L close   Y pause":"L map   Y pause"):
+             chartOpen?"White pilot   Gold cursor":game.wave>=12?
+             "L map   Overtime / limited repair":"L map   D-pad aim   Z track   Y pause");
     } else if (live) {
         int warn=game.mission==BLACK_IRIS && game.tick%PULSE_PERIOD>=PULSE_PERIOD-PULSE_WARNING;
         left(51,180,188,warn?UI_ALERT:UI_BODY,warn?"Danger: pulse grid armed":
@@ -580,13 +657,26 @@ static void hud(void) {
         left(51,194,count?162:188,UI_HINT,status);
     } else {
         Point f=footprint(race,k);
-        left(51,180,27,UI_LABEL,"REQ"); uiNumber(77,180,16,unitCost(race,k,alt),UI_VALUE);
-        left(98,180,25,UI_LABEL,f.u==1?(f.v==1?"1x1":"1x2"):(f.v==1?"2x1":"2x2"));
-        left(128,180,50,UI_LABEL,isMelee(race,k)?"CONTACT":"REACH");
-        uiNumber(177,180,21,fleetRatings(0,k,alt).reach,UI_VALUE);
-        left(51,194,188,UI_HINT,*message?message:skirmish==2?"Take 3 relays or break their core":"D-pad place   C kits   Z move/swap");
+        int cost=unitCost(race,k,alt);
+        left(51,180,27,UI_HOT,"REQ");
+        uiNumber(77,180,16,cost,!held && cost>game.credits[0]?UI_ALERT:UI_VALUE);
+        left(101,181,25,UI_BODY,f.u==1?(f.v==1?"1x1":"1x2"):(f.v==1?"2x1":"2x2"));
+        left(131,181,46,UI_BODY,isMelee(race,k)?"Contact":"Range");
+        Ratings rating=fleetRatings(0,k,alt);
+        uiNumber(167,181,18,rating.reach,UI_VALUE);
+        left(194,181,16,UI_LABEL,"HP");
+        uiNumber(214,181,19,rating.hull,UI_VALUE);
+        const Slot *at=slotAt(0,column,row);
+        if (at && !held && !*message) {
+            left(51,194,94,UI_TEAM,at->variant?kitName[race][at->kind]:units[race][at->kind].name);
+            right(146,194,93,UI_HINT,"C refit   Z move");
+        } else {
+            right(146,194,93,UI_HINT,"");
+            left(51,194,188,UI_HINT,*message?message:skirmish==2?
+                 "Sprint until first shot   C kits":"D-pad place   C kits   Z move");
+        }
     }
-    commandKeys(live?(skirmish?2:1):0);
+    commandKeys(watching?3:live?(skirmish?2:1):0);
 }
 static void registry(void) {
     fleetShip(race,frame-registryStart);
@@ -597,8 +687,8 @@ static void registry(void) {
     left(18,164,180,UI_BODY,skirmish?locales[locale]:fleetName[race]);
     right(200,164,102,UI_VALUE,skirmish==2?factions[rival]:guidance(race)?"X guidance: on":"X guidance: off");
     left(18,181,284,UI_HINT,*message?message:skirmish==2?
-         "L/R theater   B rival   Take 3 relays or break core":skirmish?
-         "L/R theater   Down Stormfront   Y expeditions":"D-pad fleet / mode   Y expeditions");
+         "L/R theater   B rival   First to 3 relays wins":skirmish?
+         "L/R theater   Down Stormfront   Y expeditions":"Left/right fleet   Up/down mode   Y expeditions");
     actions(198,skirmish?"Start / Deploy":"Start / Chart","Z / Theatre","C / Restore");
 }
 static void navigation(void) {
@@ -660,17 +750,17 @@ static void armory(void) {
         {"Burst downs light scouts and broods","Plate blunts repeated light volleys","Range punishes slow siege lines","Pair with a plated frontline","Screen the Ram to build siege power"},
         {"Shield absorbs the opening barrage","Arcs punish a packed formation","Charged volleys crack plated units","Keep close to the opening shield wall","Bring against shields and plating"},
         {"Two bodies overwhelm single shots","Acid bites shields and plated Rigs","Splash trades up against a cluster","Keep wounded brood near the Moth","Every third strike breaks the line"}};
-    static const char *const views[]={"Z view: live","Z view: hero","Z view: flank",
-                                      "Z view: rear","Z view: action"};
+    static const char *const views[]={"","Z / Hero","Z / Flank","Z / Rear","Z / Action"};
+    static const char *const live[]={"Z / Live SE","Z / Live S","Z / Live SW","Z / Live W",
+                                    "Z / Live NW","Z / Live N","Z / Live NE","Z / Live E"};
     box(7,3,306,33); cockpitSeal(15,10);
     left(40,8,160,UI_TITLE,units[race][kind].name);
     right(202,9,100,UI_VALUE,variant?kitName[race][kind]:!kind && (game.kits&ACE_LICENSE)?aceName[race]:"Standard pattern");
     left(40,23,70,UI_LABEL,"ARMORY / HIRE"); uiNumber(111,23,19,unitCost(race,kind,variant),UI_VALUE);
     right(174,23,95,UI_LABEL,"TREASURY"); uiNumber(274,23,28,game.credits[0],UI_VALUE);
-    /* One rest, ten travel and five action cels, all from the packed bearing. */
-    static const unsigned char studyCycle[]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+    /* One rest, ten travel and five action cels from the packed bearing. */
     box(8,39,112,86);box(124,39,188,86);
-    armoryCard(race,kind,variant,armoryView,armoryView?0:studyCycle[(frame>>3)%16]);
+    armoryCard(race,kind,variant,armoryView,(frame>>3)&15,armoryHeading);
     if (!dossierDirty) return;
     dossierDirty=0;
     const Slot *installed=slotAt(0,column,row);
@@ -702,10 +792,14 @@ static void armory(void) {
     right(197,161,78,UI_LABEL,fee<0?"Hire on field":fee==0?"Installed":"Refit cost");
     if (fee>0) uiNumber(278,161,24,fee,fee>game.credits[0]?UI_ALERT:UI_VALUE);
     else right(278,161,24,UI_VALUE,"");
-    left(18,176,284,UI_LABEL,*message?message:(game.kits&(1<<kind))?"Up/down: standard or specialist":
+    int shield=openingShield(race,kind,variant);
+    right(229,176,73,UI_TEAM,shield==8?"Shield +8":shield==4?"Shield +4":shield==2?"Shield +2":"");
+    left(18,176,205,UI_LABEL,*message?message:(game.kits&(1<<kind))?"Up/down: standard or specialist":
          kind>=3?"Kit locked: clear the gauntlet contract":kind==2?"Kit locked: clear the second contract":"Kit locked: clear the first contract");
     actions(186,"X / Refit cell","A / Equip","B / Return");
-    left(18,205,130,UI_HINT,"Left/right browse"); right(150,205,152,UI_HINT,views[armoryView]);
+    left(18,205,102,UI_HINT,"Left/right browse");
+    uiCaption(121,202,78,13,UI_LABEL,"L/R rotate");
+    right(201,205,101,UI_HINT,armoryView?views[armoryView]:live[armoryHeading]);
 }
 static void procurement(void) {
     if (!dossierDirty) return;
@@ -722,7 +816,7 @@ static void procurement(void) {
     for (int i=0;i<5;i++) {
         int y=64+20*i;
         cockpitGaugeIcon(18,y-3,itemIcon[i],0);
-        left(36,y,80,i==choice?UI_VALUE:UI_BODY,items[i]);
+        left(36,y,80,i==choice?UI_HOT:UI_HINT,items[i]);
         uiNumber(120,y,13,workRank(0,i),UI_VALUE);
     }
     cockpitFocus(12,61+20*choice,128,14);
@@ -770,7 +864,7 @@ static void commands(void) {
         "Continue with your current formation.","Record this formation and its wave.",
         "Restore the last saved battle.","Leave the operation. Unsaved orders are lost."};
     uiCaption(24,43,272,15,UI_LABEL,"FLIGHT COMMAND");
-    for (int i=0;i<4;i++) cockpitKey(78,61+18*i,164,16,orders[i]);
+    for (int i=0;i<4;i++) cockpitChoice(78,61+18*i,164,16,orders[i],choice==i);
     cockpitFocus(70,62+18*choice,180,14);
     uiCaption(24,142,272,18,UI_BODY,orderNote[choice]);
     uiCaption(24,171,272,18,UI_BODY,*message?message:skirmish==2?
@@ -852,11 +946,12 @@ static void draw(void) {
     case LOADOUT: armory();break;
     case FIELD:
         heldFrame=frame;
-        arena(frame);
+        arenaForPilot(frame,game.fighting && skirmish && !chartOpen ? selected : -1);
         drawReveal();
         if (!game.fighting) deploymentGrid(column,row,kind,variant,moving);
+        else if (chartOpen) tacticalMap(cursor,skirmish?selected:-1,skirmish);
         else if (skirmish) fieldCursor(cursor,selected,wing);
-        effectsDraw(1);hud();
+        effectsDraw(!chartOpen || !(frame&3));hud();
         break;
     case RESULT: {
         arena(frame); effectsDraw(1);
@@ -869,8 +964,26 @@ static void draw(void) {
              skirmish==2 && game.seals[win?0:1]>STORM_GOAL?
              (win?"Three relays secured. The front is yours.":"The enemy secured three relays."):
              win?"Enemy command core destroyed.":"Regroup and revise your formation.");
-        left(26,114,268,UI_VALUE,win&&!skirmish?reward[node]:"");
-        left(26,133,268,UI_LABEL,message);
+        if (skirmish) {
+            int storm=skirmish==2;
+            int ally=storm?game.seals[0]-1:game.base[0];
+            int enemy=storm?game.seals[1]-1:game.base[1];
+            left(26,119,55,UI_TEAM,storm?"ALLY LOCKS":"ALLY CORE");
+            uiNumber(82,119,19,ally>0?ally:0,UI_VALUE);
+            left(129,119,30,UI_LABEL,"WAVE"); uiNumber(162,119,23,game.wave,UI_VALUE);
+            left(211,119,64,UI_ALERT,storm?"ENEMY LOCKS":"ENEMY CORE");
+            uiNumber(275,119,19,enemy>0?enemy:0,UI_VALUE);
+            if (storm) for (int i=0;i<STORM_GOAL;i++) {
+                meter(26+26*i,132,23,ally>i,1,RGB(6,31,25));
+                meter(271-26*i,132,23,enemy>i,1,RGB(31,11,7));
+            } else {
+                meter(26,132,75,ally>0?ally:0,24,RGB(6,31,25));
+                meter(219,132,75,enemy>0?enemy:0,24,RGB(31,11,7));
+            }
+        } else {
+            left(26,114,268,UI_VALUE,win?reward[node]:"");
+            left(26,133,268,UI_LABEL,message);
+        }
         cockpitKey(46,149,228,19,dirtyLog?"A / Retry save    Start / Return":"Start / Return to orbit");break;
     }
     case WORKS: procurement();break;

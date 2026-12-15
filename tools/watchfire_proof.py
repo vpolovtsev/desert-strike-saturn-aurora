@@ -1,6 +1,7 @@
 """Verify the Watchfire tour against native movie pixels, not model previews.
 
 python tools/watchfire_proof.py RUN OUTPUT [--native-movie 320x224-lossless.mkv]
+Use --field-only with foundation-shadows.json for the six base views.
 The optional pre-sampled movie must have one frame for each original scanout.
 PNG registration is by image content; filesystem time only breaks ties.
 """
@@ -14,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from field_proof import records
-from formation_proof import read_commands, texture, signed
+from formation_proof import read_commands, texture, signed, horizontal_light
 from foundation_proof import body_info, inspect, atlas, require
 from letterpress_proof import fonts, glyph_mask, INK
 from planetfall_optics import film_frame
@@ -116,9 +117,21 @@ def field(run,label,models,frames):
         # Only changing texels vote. Transparent texels of a candidate are
         # don't-care; constant walls and unrelated terrain cannot win a phase.
         yy,xx=np.where(np.any(poses!=poses[0],axis=0));targets=poses[:,yy,xx]; opaque=targets!=0
-        expect=palette[targets]&32767;votes=opaque.sum(1);seen={};ordered=[]
+        # During deployment the horizontal light on a fort cycles through
+        # the eight ambient tables in weather.inc. Match each entire pose
+        # under one installed light, never a best fit per pixel.
+        if q[2]&4:
+            start=0x688a0
+            require(start<=q[14]*8<start+64,label+': non-ambient lighting')
+            ramps=np.frombuffer(vram,'<u2',count=32,offset=start).reshape(8,4)
+            require(np.array_equal(ramps[:,:2],ramps[:,3:1:-1]),label+': non-horizontal ramp')
+            lit=horizontal_light((palette[poses]&32767).reshape(-1,poses.shape[2]),ramps[:,:2])
+            expect=lit.reshape(8,*poses.shape)[:,:,yy,xx]
+        else:
+            expect=(palette[targets]&32767)[None]
+        votes=opaque.sum(1);seen={};ordered=[]
         for j,img in enumerate(frames):
-            obs=img[yy+y,xx+x];hits=((expect==obs)&opaque).sum(1);scores=hits/np.maximum(votes,1)
+            obs=img[yy+y,xx+x];hits=((expect==obs)&opaque).sum(2).max(0);scores=hits/np.maximum(votes,1)
             idx=int(scores.argmax())
             if scores[idx]<.9 or hits[idx]<10 or np.count_nonzero(scores==scores[idx])!=1:continue
             seen.setdefault(idx,j);ordered.append(idx)
@@ -134,10 +147,14 @@ def field(run,label,models,frames):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('run',type=Path);p.add_argument('out',type=Path);p.add_argument('--native-movie',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('run',type=Path);p.add_argument('out',type=Path);p.add_argument('--native-movie',type=Path)
+    p.add_argument('--field-only', action='store_true',
+                   help='measure both bases on all theaters without a title sequence')
+    a=p.parse_args()
     a.out.mkdir(parents=True,exist_ok=True); video=cv2.VideoCapture(str(a.native_movie or a.run/'display.mov'))
-    require(video.isOpened(),'cannot open movie');fps=video.get(cv2.CAP_PROP_FPS);anchors=locate(video,a.run)
-    report=dict(run=str(a.run),fps=fps,anchors=anchors,title=opening(video,a.run,a.out,anchors,fps),fields={})
+    require(video.isOpened(),'cannot open movie');fps=video.get(cv2.CAP_PROP_FPS);anchors=locate(video,a.run,FIELDS if a.field_only else LABELS)
+    report=dict(run=str(a.run),fps=fps,anchors=anchors,fields={})
+    if not a.field_only: report['title']=opening(video,a.run,a.out,anchors,fps)
     basis=models();rows,words=atlas();gallery=Image.new('RGB',(640,3*140)); loops=[]
     for i,label in enumerate(FIELDS):
         end=anchors[label];start=end-round(3.1*fps); frames=list(segment(video,start,end))

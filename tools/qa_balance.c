@@ -22,6 +22,8 @@
  * and alternative responses can be inspected instead of assumed from labels.
  *
  * Stormfront includes mirror matches and tracks both relay scores.
+ * storm-paired removes the adaptive shop and compares all three doctrines
+ * at a shared 16-credit opening with both sides and all seven placements.
  * Ordinary match results are core outcomes only; tick/wave limits are stalls, never
  * draws. Wave lengths include the terminal partial wave. A copied-match
  * continuation is compared in the opening of every match.
@@ -35,6 +37,8 @@
 #define MAX_WAVES 48
 #define MAX_TICKS 8000
 #define MAX_SAMPLES 7
+#define EXTRA_SAMPLES 18
+static int alternate;
 
 static const char *doctrine_name[] = {"line","reach_burst","assault_support","eel_screen","stag_wing"};
 static const int weights[][KINDS] = {
@@ -44,9 +48,15 @@ static const int weights[][KINDS] = {
 
 /* Scan all cells in a permutation; offset changes the deployment, not combat. */
 static int place(int side, int kind, int sample, int *col, int *row) {
+    static const int origin[MAX_SAMPLES]={0,27,58,44,13,35,71};
+    /* Separate starting cells and six coprime strides challenge the
+       purchasing plans outside the original placement family. */
+    static const int extra[EXTRA_SAMPLES]={3,8,11,14,19,22,26,30,37,41,48,50,57,61,66,69,73,78};
+    static const int strides[6]={7,11,17,21,29,33};
+    int start=alternate?extra[sample]:origin[sample];
+    int stride=alternate?strides[sample%6]:13;
     for (int i = 0; i < COLUMNS * ROWS; ++i) {
-        static const int origin[MAX_SAMPLES]={0,27,58,44,13,35,71};
-        int n = (origin[sample] + 13 * i) % (COLUMNS * ROWS);
+        int n = (start + stride * i) % (COLUMNS * ROWS);
         int c=n%COLUMNS,r=n/COLUMNS;
         if (fitsCell(side, c, r, kind)) {
             *col = c;
@@ -109,6 +119,39 @@ static void composition(int side) {
     }
 }
 
+/* Optional host-only crowding probe. Sample one in 32 combat ticks.
+   Count bodies with a friendly foot <8px across and <5px down on the
+   flat 2:1 projection. Height relief, masks and draw order are deliberately
+   excluded. Use formation_proof.py to measure the real on-screen pixels. */
+#ifdef QA_SPACING
+static unsigned long samplesByZone[2],nearFoot[2];
+static void measureSpacing(void) {
+    for (int s=0;s<2;s++) for (int i=0;i<game.count[s];i++) {
+        const Vehicle *v=&game.field[s][i];
+        if (v->hp<=0) continue;
+        int close=-1;
+        for (int j=0;j<game.count[1-s];j++) {
+            const Vehicle *other=&game.field[1-s][j];
+            if (other->hp<=0) continue;
+            int du=v->position.u-other->position.u,dv=v->position.v-other->position.v;
+            close=du*du+dv*dv<=64*64;
+            if (close) break;
+        }
+        if (close<0) continue;
+        samplesByZone[close]++;
+        for (int j=0;j<game.count[s];j++) {
+            const Vehicle *other=&game.field[s][j];
+            if (i==j || other->hp<=0) continue;
+            int du=v->position.u-other->position.u,dv=v->position.v-other->position.v;
+            if (abs(du-dv)<8 && abs(du+dv)<10) {
+                nearFoot[close]++;
+                break;
+            }
+        }
+    }
+}
+#endif
+
 static int doctrines[2],placement,storm;
 static void draft(void) {
     shop(0,doctrines[0],placement);
@@ -122,6 +165,7 @@ static void study(int a, int b, int locale, int da, int db, int sample, int pair
 
     if (paired) {
         operation(a,locale,b,-1,KINDS,31);
+        if (storm) game.seals[0]=game.seals[1]=1;
         for (int s=0;s<2;s++) {
             game.slots[s]=game.count[s]=0;
             game.credits[s]=16;
@@ -159,6 +203,9 @@ static void study(int a, int b, int locale, int da, int db, int sample, int pair
             if (paired) battleWithProcurement(draft);
             else battle();
             ++ticks;
+#ifdef QA_SPACING
+            if (game.fighting && (ticks&31)==8) measureSpacing();
+#endif
         }
         durations[wave_count++] = ticks;
         total_ticks += ticks;
@@ -196,18 +243,22 @@ static void study(int a, int b, int locale, int da, int db, int sample, int pair
 int main(int argc, char **argv) {
     int samples = 3, mode;
     if (argc < 2 || argc > 3) {
-        fprintf(stderr, "Usage: qa_balance {as-played|paired|court-line|storm} [deployment_samples: 1-%d]\n", MAX_SAMPLES);
+        fprintf(stderr, "Usage: qa_balance {as-played|paired|court-line|storm|storm-paired} [deployment_samples: 1-%d | --alternate]\n", MAX_SAMPLES);
         return 2;
     }
     if (!strcmp(argv[1], "as-played")) mode = 0;
     else if (!strcmp(argv[1],"storm")) { storm=1; mode=0; }
+    else if (!strcmp(argv[1],"storm-paired")) { storm=1; mode=1; }
     else if (!strcmp(argv[1], "paired")) mode = 1;
     else if (!strcmp(argv[1],"court-line")) mode=2;
     else {
         fprintf(stderr, "Unknown experiment mode: %s\n", argv[1]);
         return 2;
     }
-    if (argc == 3) {
+    if (argc == 3 && !strcmp(argv[2],"--alternate")) {
+        alternate=1;
+        samples=EXTRA_SAMPLES;
+    } else if (argc == 3) {
         char *end;
         long n = strtol(argv[2], &end, 10);
         if (!argv[2][0] || *end || n < 1 || n > MAX_SAMPLES) {
@@ -228,11 +279,14 @@ int main(int argc, char **argv) {
         return ferror(stdout)?1:0;
     }
     for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b) if (a != b || storm)
+        for (int b = 0; b < 3; ++b) if (a != b || (storm && !mode))
             for (int locale = 0; locale < 3; ++locale) if (storm || mode || locale==b)
                 for (int da = 0; da < DOCTRINES; ++da)
                     for (int db = 0; db < (mode?DOCTRINES:1); ++db)
                         for (int sample = 0; sample < samples; ++sample)
                             study(a,b,locale,da,db,sample,mode);
+#ifdef QA_SPACING
+    fprintf(stderr,"%lu %lu %lu %lu\n",samplesByZone[0],nearFoot[0],samplesByZone[1],nearFoot[1]);
+#endif
     return ferror(stdout) ? 1 : 0;
 }

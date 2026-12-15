@@ -1,10 +1,10 @@
 [
- {"wait_ms":17200,"key":"START"}, {"wait_ms":1500,"key":"DOWN"}, {"wait_ms":700,"key":"A"},
- {"wait_ms":3700,"state":"mesa-home","capture":"mesa-home"}, {"key":"R"}, {"wait_ms":6700,"state":"mesa-mid","capture":"mesa-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"mesa-enemy","capture":"mesa-enemy"},
+ {"wait_ms":18200,"key":"START"}, {"wait_ms":1500,"key":"DOWN"}, {"wait_ms":700,"key":"A"},
+ {"wait_ms":4600,"state":"mesa-home","capture":"mesa-home"}, {"key":"R"}, {"wait_ms":6700,"state":"mesa-mid","capture":"mesa-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"mesa-enemy","capture":"mesa-enemy"},
  {"key":"Y"}, {"wait_ms":900,"key":"UP"}, {"wait_ms":450,"key":"A"},
  {"wait_ms":1500,"key":"LEFT"}, {"wait_ms":850,"key":"R"}, {"wait_ms":600,"key":"A"},
- {"wait_ms":3700,"state":"vault-home","capture":"vault-home"}, {"key":"R"}, {"wait_ms":6700,"state":"vault-mid","capture":"vault-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"vault-enemy","capture":"vault-enemy"},
+ {"wait_ms":4600,"state":"vault-home","capture":"vault-home"}, {"key":"R"}, {"wait_ms":6700,"state":"vault-mid","capture":"vault-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"vault-enemy","capture":"vault-enemy"},
  {"key":"Y"}, {"wait_ms":900,"key":"UP"}, {"wait_ms":450,"key":"A"},
  {"wait_ms":1500,"key":"LEFT"}, {"wait_ms":850,"key":"R"}, {"wait_ms":600,"key":"A"},
- {"wait_ms":3700,"state":"fen-home","capture":"fen-home"}, {"key":"R"}, {"wait_ms":6700,"state":"fen-mid","capture":"fen-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"fen-enemy","capture":"fen-enemy"}
+ {"wait_ms":4600,"state":"fen-home","capture":"fen-home"}, {"key":"R"}, {"wait_ms":6700,"state":"fen-mid","capture":"fen-mid"}, {"key":"R"}, {"wait_ms":3000,"state":"fen-enemy","capture":"fen-enemy"}
 ]

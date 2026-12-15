@@ -10,6 +10,8 @@ extern const unsigned char fieldForts[];
 typedef struct { int x, y, w, h, cap; } Panel;
 static Panel drawn[16];
 static int panels, portraitKey = -1, theme;
+static Uint16 studyRGB[80][96] __attribute__((aligned(4)));
+static int studyPending;
 static volatile Uint16 *const hud = (volatile Uint16 *)VDP2_VRAM_B0;
 static int radarFresh, cardPose = -1, sealX = -1, sealY = -1;
 static int fieldKeysDrawn, focusX, focusY, focusW, focusH, studyKey = -1;
@@ -20,12 +22,9 @@ extern const Uint32 bridgeCrew[];
 
 typedef struct { Uint16 paper, edge, trim, ink, muted, alert; } CockpitPalette;
 static const CockpitPalette palettes[3] = {
-    {RGB(3, 8, 9), RGB(7, 15, 15), RGB(23, 17, 7),
-     RGB(30, 29, 24), RGB(21, 23, 19), RGB(31, 12, 8)},
-    {RGB(5, 5, 12), RGB(11, 11, 20), RGB(25, 20, 10),
-     RGB(29, 29, 26), RGB(21, 22, 25), RGB(31, 12, 10)},
-    {RGB(9, 4, 10), RGB(17, 9, 17), RGB(14, 23, 18),
-     RGB(29, 29, 24), RGB(19, 25, 20), RGB(31, 13, 10)}
+    {RGB(1,3,6),RGB(5,10,14),RGB(5,29,28),RGB(31,31,30),RGB(22,26,29),RGB(31,13,10)},
+    {RGB(3,3,8),RGB(9,9,16),RGB(31,24,9),RGB(31,31,30),RGB(24,24,30),RGB(31,13,10)},
+    {RGB(5,2,6),RGB(12,6,11),RGB(14,31,19),RGB(31,31,30),RGB(30,23,26),RGB(31,13,10)}
 };
 
 void cockpitFaction(int race) {
@@ -34,10 +33,13 @@ void cockpitFaction(int race) {
 
 Uint16 uiInk(int role) {
     const CockpitPalette *p = &palettes[theme];
+    if (role == UI_TEAM) return RGB(9,31,25);
+    if (role == UI_HOT) return RGB(31,24,10);
+    if (role == UI_DARK) return RGB(1,2,4);
     if (role == UI_ALERT) return p->alert;
     if (role == UI_HINT) return p->muted;
     if (role == UI_TITLE || role == UI_VALUE) return p->ink;
-    return role == UI_LABEL ? p->muted : p->ink;
+    return role == UI_LABEL ? p->trim : p->ink;
 }
 static void pixel(int x, int y, Uint16 color) {
     if (x >= 0 && x < 320 && y >= 0 && y < 224)
@@ -47,23 +49,16 @@ static void pixel(int x, int y, Uint16 color) {
 void cockpitSeal(int x, int y) {
     if (x == sealX && y == sealY) return;
     sealX = x; sealY = y;
-    Uint16 ink = palettes[theme].trim;
-    for (int j = 0; j < 17; j++) for (int i = 0; i < 17; i++) {
-        int a = i > 8 ? i - 8 : 8 - i;
-        int b = j > 8 ? j - 8 : 8 - j;
-        int mark;
-        if (theme == 0)
-            mark = (a + b == 7) || (i == 8 && b <= 8) ||
-                   (j == 8 && a <= 8) || (b == 3 && a >= 5);
-        else if (theme == 1)
-            mark = (a + b == 7) || (a == 0 && b <= 8) ||
-                   (j == 4 && a <= 5) || (j < 4 && a == 5 - j) ||
-                   (j == 12 && a <= 5);
-        else
-            mark = (a + b == 6 && j >= 7) || (i == 8 && j >= 4) ||
-                   (j < 8 && a == (8 - j) / 2 + 2) ||
-                   (j >= 10 && a == (j - 10) / 2 + 4);
-        if (mark) pixel(x + i, y + j, ink);
+    /* Wing, coronet and three petals. Mirror around the central spine. */
+    static const Uint16 badge[3][17]={
+        {0,1,3,3,7,263,399,479,255,127,63,15,55,99,1,1,0},
+        {1,3,7,3,257,387,455,495,511,253,120,63,63,0,31,15,0},
+        {0,65,99,119,119,51,153,221,239,119,59,29,15,7,3,1,0}
+    };
+    for (int j=0;j<17;j++) for (int i=0;i<17;i++) {
+        int a=i>8?i-8:8-i;
+        if (badge[theme][j]&(1<<a))
+            pixel(x+i,y+j,j<6?palettes[theme].ink:palettes[theme].trim);
     }
 }
 /* VDP2 memory accepts aligned longword writes. Deal with the end pixels
@@ -84,137 +79,32 @@ static void solid(int x, int y, int w, int h, Uint16 color) {
     for (int j=y0;j<y1;j++) span(j,x0,x1,color);
 }
 
-/* Detail is confined to the mast and the empty right side of the large
-   command paper. These regions are also used by install's span fast path. */
-static int detailed(const Panel *p, int dx, int dy) {
-    if (p->cap) return 0;
-    if (p->x == 7 && p->y == 4 && p->w == 306 && p->h == 28)
-        return (dx >= 4 && dx <= 30) || dx >= 207;
-    if (p->x == 16 && p->y == 39 && p->w == 288 && p->h == 178)
-        return dx >= 210 && dx < 272 && dy >= 53 && dy < 111;
-    return 0;
-}
-
-static Uint16 detail(const Panel *p, int dx, int dy) {
-    const CockpitPalette *c = &palettes[theme];
-    if (p->y == 4) {
-        /* The seal sits in a raised plaque, clear of its 17-pixel glyph. */
-        if (dx >= 4 && dx <= 30 && dy >= 2 && dy <= 25) {
-            int px = dx - 4, py = dy - 2;
-            if ((px < 3 || px > 23) && (py < 3 || py > 20)) return c->paper;
-            if (px == 0 || px == 26 || py == 0 || py == 23) return c->trim;
-            if (px == 1 || px == 25 || py == 1 || py == 22) return c->edge;
-            return c->paper;
-        }
-        /* Cartouche ends stop outside the station's text rectangle. */
-        if (dx >= 207 && dx <= 299 && dy >= 3 && dy <= 24) {
-            int left = dx - 207, right = 299 - dx;
-            if (theme == 0) {
-                if (left == 0 || right == 0 || dy == 3 || dy == 24) return c->trim;
-                if (left < 4 && dy >= 6 && dy <= 21 &&
-                    ((dy + left) % 5 == 0)) return c->trim;
-            } else if (theme == 1) {
-                if (left == 0 || right == 0 || dy == 3 || dy == 24) return c->trim;
-                if (left < 4 && (dy == 6 + left || dy == 21 - left)) return c->trim;
-            } else {
-                if ((dy == 3 || dy == 24) && left >= 3 && right >= 3) return c->trim;
-                if ((left == 0 || right == 0) && dy >= 7 && dy <= 20) return c->trim;
-                if ((left == 1 || right == 1) &&
-                    (dy == 5 || dy == 6 || dy == 21 || dy == 22)) return c->trim;
-            }
-            /* Shoulders frame the station without entering its label strip. */
-            if (dy >= 4 && dy <= 7) {
-                if (theme == 0 && left < 17 && left + 2 * dy < 23) return c->trim;
-                if (theme == 1 && left < 16 && left / 4 + dy <= 9) return c->trim;
-                if (theme == 2 && left < 16 && left + (7 - dy) * 3 < 16) return c->trim;
-                return c->edge;
-            }
-            if (dy >= 19 && dy <= 23) {
-                if (theme == 0 && right < 17 && right + 2 * (24 - dy) < 23) return c->trim;
-                if (theme == 1 && right < 16 && right / 4 + 24 - dy <= 9) return c->trim;
-                if (theme == 2 && right < 16 && right + (dy - 19) * 3 < 16) return c->trim;
-                return c->edge;
-            }
-            return c->paper;
-        }
+/* Static panel geometry also reconstructs the background of changed text.
+   The interior is uniform except for the mast and field instruments. */
+static Uint16 surface(const Panel *p,int x,int y) {
+    const CockpitPalette *c=palettes+theme;
+    int dx=x-p->x,dy=y-p->y,rx=p->w-1-dx,by=p->h-1-dy;
+    if (dx<0 || dy<0 || rx<0 || by<0) return 0;
+    if (p->cap) {
+        if (rx+by<2 || dx+dy<2) return 0;
+        if (!dy || !by || !rx || !dx) return c->edge;
+        if (dx<3) return c->trim;
+        return theme==0?RGB(3,7,11):theme==1?RGB(6,6,13):RGB(9,4,9);
+    }
+    if (p->w==320 && ((!p->y && p->h==27) || (p->y==164 && p->h==60))) {
+        if ((!p->y && !by) || (p->y && !dy))
+            return dx<83?RGB(7,28,23):dx>=226?RGB(31,10,8):c->edge;
+        if (!p->y && (dx==88 || dx==219) && dy>=5 && by>=4) return c->edge;
+        if (p->y==164 && dy==40) return c->edge;
         return c->paper;
     }
-    /* A single large embossed device, interrupted wherever work-list values
-       can appear. Its low relief remains below the text's contrast. */
-    int u = dx - 210, v = dy - 53;
-    int a = u > 29 ? u - 29 : 29 - u;
-    int b = v > 28 ? v - 28 : 28 - v;
-    int screenY = p->y + dy;
-    if ((screenY >= 98 && screenY <= 106) ||
-        (screenY >= 115 && screenY <= 123) ||
-        (screenY >= 132 && screenY <= 140)) return c->paper;
-    int mark;
-    if (theme == 0)
-        mark = (a + b >= 25 && a + b <= 27) ||
-               (a <= 1 && b <= 27) || (b <= 1 && a <= 27);
-    else if (theme == 1)
-        mark = (a + b >= 25 && a + b <= 27) ||
-               (a <= 1 && b <= 27) ||
-               (v >= 10 && v <= 12 && a <= 20);
-    else
-        mark = (a + b >= 24 && a + b <= 26 && v >= 18) ||
-               (a <= 1 && v >= 8) ||
-               (v < 28 && a >= (28 - v) / 2 + 8 &&
-                a <= (28 - v) / 2 + 10);
-    if (!mark) return c->paper;
-    return theme == 0 ? RGB(5, 11, 12) :
-           theme == 1 ? RGB(8, 8, 15) : RGB(12, 7, 13);
-}
-/* The same local-coordinate function paints and reconstructs every static
-   surface. Zero is a cut-out, so earlier overlapping surfaces show through. */
-static Uint16 surface(const Panel *p, int x, int y) {
-    const CockpitPalette *c = &palettes[theme];
-    int dx = x - p->x, dy = y - p->y;
-    if (dx < 0 || dy < 0 || dx >= p->w || dy >= p->h) return 0;
-    if (p->cap >= 2) {
-        if (dx >= 7 && dx < 12 && dy >= 5 && dy < 11)
-            return p->cap == 2 ? RGB(7, 28, 23) : RGB(31, 9, 8);
-        return c->paper;
+    if (dx+dy<4 || rx+by<4) return 0;
+    if (dx+dy==4 || rx+by==4 || !dx || !rx || !dy || !by) {
+        if ((!dy && dx<39) || (!dx && dy<14) || (by==0 && rx<22)) return c->trim;
+        return c->edge;
     }
-    int rx = p->w - 1 - dx, by = p->h - 1 - dy;
-    int side = dx < rx ? dx : rx, end = dy < by ? dy : by;
-    if (theme == 0) {
-        /* Clipped industrial corners and short survey ticks. */
-        if (side + end < 3) return 0;
-        if (side + end == 3 || side == 0 || end == 0) return c->trim;
-        if (side == 1 || end == 1) return c->edge;
-        if (!p->cap && end == 2 && dx >= 8 && rx >= 8 && dx % 16 == 0)
-            return c->trim;
-    } else if (theme == 1) {
-        /* Mirrored stepped ogee corners, with a gilt lozenge frieze. */
-        if (end == 0 && side < 5) return 0;
-        if (end == 1 && side < 3) return 0;
-        if (end == 2 && side < 1) return 0;
-        if (side == 0 || end == 0 ||
-            (end == 1 && side == 3) || (end == 2 && side == 1))
-            return c->trim;
-        if (side == 1 || end == 1) return c->edge;
-        if (!p->cap && end >= 2 && end <= 3 && side >= 7 &&
-            ((side % 18 == 0 && end == 2) ||
-             ((side % 18 == 1 || side % 18 == 17) && end == 3)))
-            return c->trim;
-    } else {
-        /* Scalloped ends and paired branching marks in the outer rail. */
-        if (end == 0 && side < 4) return 0;
-        if (!p->cap && end == 0 && side >= 7 &&
-            side % 16 >= 5 && side % 16 <= 10) return 0;
-        if (end == 1 && side < 2) return 0;
-        if (side == 0 || end == 0 || (end == 1 && side == 2))
-            return c->trim;
-        if (side == 1 || end == 1) return c->edge;
-        if (!p->cap && end >= 2 && end <= 4 && side >= 7 &&
-            (side % 20 == 0 || (end == 3 && (side % 20 == 1 || side % 20 == 19))))
-            return c->trim;
-    }
-    if (detailed(p, dx, dy)) return detail(p, dx, dy);
-    if (end == 2 || side == 2)
-        return dy < p->h / 2 && dx < p->w - 3 ? c->edge :
-               theme == 0 ? RGB(1, 4, 5) : theme == 1 ? RGB(2, 2, 6) : RGB(4, 2, 5);
+    if (dy==1 && dx<39) return c->trim;
+    if (p->y==4 && dx==29 && dy>4 && by>4) return c->edge;
     return c->paper;
 }
 
@@ -235,35 +125,20 @@ static void install(Panel p) {
     int x0 = p.x < 0 ? 0 : p.x, y0 = p.y < 0 ? 0 : p.y;
     int x1 = p.x + p.w > 320 ? 320 : p.x + p.w;
     int y1 = p.y + p.h > 224 ? 224 : p.y + p.h;
-    int mast=p.x==7 && p.y==4 && p.w==306 && p.h==28;
-    int command=p.x==16 && p.y==39 && p.w==288 && p.h==178;
-    for (int y = y0; y < y1; y++) {
-        int inner = y >= p.y + 5 && y < p.y + p.h - 5 && p.w > 10;
-        int left = inner && p.x + 5 < x1 ? p.x + 5 : x1;
-        int right = inner && p.x + p.w - 5 > x0 ? p.x + p.w - 5 : x1;
-        if (left < x0) left = x0;
-        if (right > x1) right = x1;
-        for (int x = x0; x < left; x++) {
-            Uint16 c = surface(&p, x, y);
-            if (c) hud[y * 512 + x] = c;
+    for (int y=y0;y<y1;y++) {
+        int dy=y-p.y;
+        int flat=dy>=5 && dy<p.h-5 && p.w>12 &&
+                 p.y!=4 && !(p.w==320 && ((!p.y && p.h==27) || (p.y==164 && dy==40)));
+        int left=flat?p.x+5:x1, right=flat?p.x+p.w-5:x1;
+        if (left<x0 || right>x1) left=right=x1;
+        for (int x=x0;x<left;x++) {
+            Uint16 color=surface(&p,x,y);
+            if (color) hud[y*512+x]=color;
         }
-        if (inner) {
-            if (mast) {
-                for (int x=left;x<right;x++)
-                    hud[y*512+x]=detailed(&p,x-p.x,y-p.y)?detail(&p,x-p.x,y-p.y):palettes[theme].paper;
-            } else if (command && y>=p.y+53 && y<p.y+111) {
-                span(y,left,p.x+210,palettes[theme].paper);
-                for (int dx=210;dx<272;dx++) hud[y*512+p.x+dx]=detail(&p,dx,y-p.y);
-                span(y,p.x+272,right,palettes[theme].paper);
-            } else {
-                span(y,left,right,palettes[theme].paper);
-                if (p.cap>=2 && y>=p.y+5 && y<p.y+11)
-                    span(y,p.x+7,p.x+12,p.cap==2?RGB(7,28,23):RGB(31,9,8));
-            }
-            for (int x = right; x < x1; x++) {
-                Uint16 c = surface(&p, x, y);
-                if (c) hud[y * 512 + x] = c;
-            }
+        if (left<right) span(y,left,right,surface(&p,left,y));
+        for (int x=right;x<x1;x++) {
+            Uint16 color=surface(&p,x,y);
+            if (color) hud[y*512+x]=color;
         }
     }
 }
@@ -276,6 +151,7 @@ void clearText(void) {
     portraitKey = -1;
     stationKey[0]=stationKey[1]=-1;
     cardPose = -1;
+    studyPending = 0;
     studyKey = -1;
     sealX = sealY = -1;
     fieldKeysDrawn = 0;
@@ -303,7 +179,7 @@ void meter(int x, int y, int w, int value, int max, int color) {
     if (filled > w) filled = w;
     for (int i = 0; i < w; i++)
         for (int j = 0; j < 3; j++)
-            pixel(x + i, y + j, i % 8 == 7 ? palettes[theme].paper
+            pixel(x + i, y + j, w>30 && i % 10 == 9 ? palettes[theme].paper
                   : i < filled ? color : palettes[theme].edge);
 }
 extern const Uint32 bridgeConsoles[];
@@ -342,6 +218,14 @@ static const Uint16 *allyPalette(int race,int kind,int variant) {
     return (game.kits&ACE_LICENSE) && !kind && !variant ? acePalette(race) : unitPalette(race,kind,variant);
 }
 void portrait(int race, int kind, int variant) {
+    if (kind<0) {
+        if (portraitKey!=-2) {
+            portraitKey=-2;
+            solid(5,169,39,32,palettes[theme].paper);
+            cockpitSeal(16,176);
+        }
+        return;
+    }
     int key = chassisIndex(race,kind)*2 + variant;
     if (portraitKey == key)
         return;
@@ -350,18 +234,20 @@ void portrait(int race, int kind, int variant) {
     const unsigned char *src = (const unsigned char *)loadFieldPose(chassisPalette(race,kind),0);
     for (int y = 0; y < 32; y++)
         for (int x = 0; x < 39; x++) {
-            Uint16 c = chassisPixel(clut,src,(y * 40 / 32) * 48 + x * 48 / 39);
-            if (!c)
-                c = (x == 0 || y == 0 || x == 38 || y == 31)
-                        ? accent[race]
-                        : ((x % 8 == 0 || y % 8 == 0) ? palettes[theme].edge : palettes[theme].paper);
+            /* Retain the one-pixel silhouette at native resolution. */
+            Uint16 c=chassisPixel(clut,src,(y+6)*48+x+5);
+            if (!c) {
+                int u=x>19?38-x:x,v=y>15?31-y:y;
+                c=(!u && v<5) || (!v && u<5)?palettes[theme].trim:
+                    (u+v>13?palettes[theme].edge:palettes[theme].paper);
+            }
             pixel(5 + x, 169 + y, c);
         }
 }
-void armoryCard(int race, int kind, int variant, int view, int pose) {
+void armoryCard(int race, int kind, int variant, int view, int pose, int facing) {
     int key = 3*KINDS*2 + chassisIndex(race,kind)*2 + variant;
     int changed = key != portraitKey;
-    int image = view ? view : 5+pose;
+    int image = view ? view : 5+pose+16*facing;
     if (!changed && cardPose == image) return;
     portraitKey = key;
     cardPose = image;
@@ -373,17 +259,42 @@ void armoryCard(int race, int kind, int variant, int view, int pose) {
         unpackCel(p,celScratch,96*80/2);
         src = (const unsigned char *)celScratch;
     } else {
-        src=(const unsigned char *)loadFieldPose(chassisPalette(race,kind),pose);
+        src=(const unsigned char *)studyBearing(race,kind,facing,pose);
     }
-    /* A quiet matte and fine grid appear only through transparent pixels. */
-    Uint16 matte = theme==0 ? RGB(6,10,10) : theme==1 ? RGB(8,8,13) : RGB(12,7,11);
-    Uint16 grid = theme==0 ? RGB(7,11,11) : theme==1 ? RGB(9,9,14) : RGB(13,8,12);
+    int flip=facing>=2 && facing<=4;
+    /* Paint the instrument dial only on a model or pose change. */
+    Uint16 matte = theme==0 ? RGB(2,5,8) : theme==1 ? RGB(5,4,10) : RGB(8,3,8);
+    Uint16 grid = matte+RGB(1,2,2)-RGB(0,0,0);
+    Uint16 rim = palettes[theme].edge;
     for (int y=0; y<80; y++) {
-        volatile Uint16 *out = hud + (42+y)*512 + 16;
+        Uint16 *out = studyRGB[y];
         for (int x=0; x<96; x++) {
             int c = view ? chassisPixel(clut,src,96*y+x)
-                         : chassisPixel(clut,src,48*(y/2)+x/2);
-            out[x] = c ? c : ((x%16==0 || y%16==0) ? grid : matte);
+                         : chassisPixel(clut,src,48*(y/2)+(flip?47-x/2:x/2));
+            if (!c) {
+                int u=x<48?47-x:x-48, v=y<40?39-y:y-40;
+                int r=u*u+v*v;
+                c=(r>=1130 && r<1196) || (u==0 && v>=32) || (v==0 && u>=32 && u<=39)
+                  ? rim : (r<1030 || !(x&15) || !(y&15)) ? grid : matte;
+            }
+            out[x] = c;
+        }
+    }
+    studyPending=1;
+}
+
+/* The 96x80 dial takes longer to shade than to copy. Keep the old
+   portrait complete throughout drawing and publish the new one in
+   aligned bursts after sync, starting at the first visible row. */
+void armoryPresent(void) {
+    if (!studyPending) return;
+    studyPending=0;
+    for (int y=0;y<80;y++) {
+        volatile Uint32 *d=(volatile Uint32 *)(hud+(42+y)*512+16);
+        const Uint32 *s=(const Uint32 *)studyRGB[y];
+        for (int i=0;i<6;i++,s+=8,d+=8) {
+            d[0]=s[0]; d[1]=s[1]; d[2]=s[2]; d[3]=s[3];
+            d[4]=s[4]; d[5]=s[5]; d[6]=s[6]; d[7]=s[7];
         }
     }
 }
@@ -656,20 +567,24 @@ void radar(void) {
     }
     radarFresh=0;
 }
-void cockpitKey(int x, int y, int w, int h, const char *text) {
+void cockpitChoice(int x, int y, int w, int h, const char *text, int selected) {
     int i;
     for (i=0;i<panels;i++)
         if (drawn[i].cap==1 && drawn[i].x==x && drawn[i].y==y &&
             drawn[i].w==w && drawn[i].h==h) break;
     if (i==panels) install((Panel){x,y,w,h,1});
-    uiCaption(x + 4, y + 2, w - 8, h - 4, UI_VALUE, text);
+    uiCaption(x + 4, y + 2, w - 8, h - 4, selected?UI_HOT:UI_VALUE, text);
+}
+void cockpitKey(int x, int y, int w, int h, const char *text) {
+    cockpitChoice(x,y,w,h,text,0);
 }
 
 /* Only the two five-pixel end reservations belong to the focus indicator. */
 static void focusPaint(int x, int y, int w, int h, int restore) {
     for (int j = 0; j < h; j++)
         for (int i = 0; i < 5; i++) {
-            if (i != 0 && j != 0 && j != h - 1) continue;
+            int dy=j<h/2?h/2-1-j:j-h/2;
+            if (dy+i>4) continue;
             int left = x + i, right = x + w - 1 - i;
             pixel(left, y + j, restore ? uiPaper(left, y + j) : palettes[theme].trim);
             pixel(right, y + j, restore ? uiPaper(right, y + j) : palettes[theme].trim);
@@ -685,19 +600,37 @@ void cockpitFocus(int x, int y, int w, int h) {
 }
 
 void commandKeys(int engaged) {
-    static const char *const labels[3][4] = {{"A BUY", "B TYPE", "X WORKS", "START GO"},
-        {"L / R PAN", "Y PAUSE", "ALLY", "FOE"},{"A POST","B AUTO","C UNIT","X FLIGHT"}};
-    /* Entering deployment, starting a wave and settling one all clear NBG0.
-       These fittings and their text never change within a field phase. */
-    if (fieldKeysDrawn) return;
-    fieldKeysDrawn = 1;
-    int state=engaged;
-    for (int i = 0; i < 4; i++) {
-        int x = 8 + i * 76;
-        if (state!=1 || i<2) cockpitKey(x,206,74,16,labels[state][i]);
-        else {
-            install((Panel){x, 206, 74, 16, i});
-            uiCaption(x + 16, 208, 54, 12, UI_VALUE, labels[state][i]);
+    static const char *const key[3][5]={{"A","B","X","START"},{"L/R","Y","Z",0,0},{"A","B","C","X"}};
+    static const char *const label[3][5]={{"Buy","Type","Works","Go"},{"Pan","Pause","Map","Ally","Enemy"},{"Post","Free","Unit","Wing"}};
+    if (fieldKeysDrawn==engaged+1) return;
+    if (fieldKeysDrawn) solid(0,205,320,19,palettes[theme].paper);
+    fieldKeysDrawn=engaged+1;
+    if (engaged==3) {
+        uiCaption(7,206,306,16,UI_VALUE,"Awaiting next wave     Y / Command");
+        return;
+    }
+    int stride=engaged==1?62:78;
+    for (int i=0;i<(engaged==1?5:4);i++) {
+        int x=7+stride*i;
+        int badge=!key[engaged][i];
+        int w=engaged==0 && i==3?35:engaged==1 && i==0?24:16;
+        int color=badge?(i==3?RGB(8,31,23):RGB(31,12,9)):i==0?RGB(31,24,10):palettes[theme].trim;
+        if (badge) {
+            for (int j=0;j<5;j++) {
+                int half=5-j;
+                if (i==3) {
+                    span(212+j,x+8-half,x+10-half,color);
+                    span(212+j,x+7+half,x+9+half,color);
+                } else span(212+j,x+8-half,x+9+half,color);
+            }
+            uiText(x+w+5,211,stride-9-w,UI_VALUE,UI_LEFT,label[engaged][i]);
+            continue;
         }
+        for (int j=0;j<13;j++) {
+            int cut=j==0 || j==12?2:j==1 || j==11;
+            span(208+j,x+cut,x+w-cut,color);
+        }
+        uiCaption(x,208,w,13,UI_DARK,key[engaged][i]);
+        uiText(x+w+5,211,stride-9-w,UI_VALUE,UI_LEFT,label[engaged][i]);
     }
 }

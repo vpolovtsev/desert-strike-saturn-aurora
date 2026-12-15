@@ -35,7 +35,11 @@ typedef char MapVramBounds[(0x77c20+(32+8*896)<=0x7b500 &&
 typedef char FoundationFits[(0x77c20+7200==FOUNDATION_CLUT &&
                              FOUNDATION_TEX+sizeof(foundationWords)<=0x7b500)?1:-1];
 extern const unsigned char fieldSheets[];
-extern const Uint32 meridianTurns[];
+/* LZ references cross pose boundaries. Expand into ordinary SH-2 RAM
+   once per strip so no LZ dictionary read ever touches VDP1. */
+/* The largest packed turn expands to 8,960 bytes. lantern_layout
+   rejects crops beyond this limit before a disc is accepted. */
+static Uint16 turnScratch[9216/2];
 extern const unsigned char fieldForts[], fieldFittings[];
 /* Three 32-byte elite CLUTs occupy the reserved gap after the field cuts. */
 #define ELITE_CLUT_BASE 0x5c380
@@ -138,6 +142,7 @@ static Point submittedScroll, displayedScroll;
 #include "groundglass_ground.inc"
 #include "terrain_height.inc"
 #include "groundglass_relief.inc"
+typedef char ReliefBelowBearings[(0x002c0000+GG_PANELS*GG_PANEL_BYTES<=BEARING_BASE)?1:-1];
 /* One 512x256 RGB/index plane in the reserved low-RAM staging region. */
 #define RELIEF_STAGE ((Uint16 *)0x00280000)
 int reliefStageSite=-1, reliefStageBiome=-1, reliefStageStep;
@@ -179,7 +184,7 @@ static int revealArt, revealHud;
 static int menuAlphaWanted, menuAlphaApplied, fieldGlassEnabled;
 void menuAlpha(int active) { menuAlphaWanted=active; }
 static void applyMenuAlpha(int active) {
-    if (active) slColRateNbg0(CLRate28_4);
+    if (active) slColRateNbg0(CLRate30_2);
     slColorCalc(CC_RATE|CC_TOP|(fieldGlassEnabled?SPRON:0)|(active?NBG0ON:0));
     menuAlphaApplied=active;
 }
@@ -366,6 +371,7 @@ void present(void) {
         revealHud=0;
     }
     slSynch();
+    armoryPresent();
     if (revealArt) {
         revealArt = 0;
         slTVOn();
@@ -519,6 +525,7 @@ typedef struct {
 } MotionSlots;
 static MotionSlots fortSlots[9],neutralSlots[6];
 
+static void installMapGlyphs(void);
 static void fieldFurniture(void) {
     static int resident;
     if (resident) return;
@@ -536,6 +543,7 @@ static void fieldFurniture(void) {
     sheet=installSheets(sheet,PROP_B,3,PROP_BYTES);
     installSheets(sheet,LANDMARK_BASE,3,LANDMARK_BYTES);
     installRivalCluts();
+    installMapGlyphs();
     volatile Uint16 *v;
     v = (volatile Uint16 *)(SpriteVRAM + SPECIALIST_VRAM);
     for (int i = 0; i < SPECIALIST_BYTES/2; i++) v[i] = specialistCluts[i];
@@ -558,26 +566,55 @@ static void fieldFurniture(void) {
 }
 /* Banks never change while a match is running. A third fleet cannot enter
    an existing battle; its memory can safely host the active fleet's cels. */
+/* Index one is the silhouette ink on every Lantern model. Keep two
+   immutable pilot palettes for the current fleet. Cycling units now
+   costs one CLUT selection instead of a second sprite or a VRAM rewrite. */
+enum { PILOT_INK = 0x67580 };
+static void pilotPalettes(int race) {
+    volatile Uint16 *dest=(volatile Uint16 *)(SpriteVRAM+PILOT_INK);
+    for (int kit=0;kit<2;kit++) {
+        const Uint16 *src=unitPalette(race,0,kit);
+        for (int i=0;i<16;i++) *dest++=i==1 ? RGB(9,31,26) : src[i];
+    }
+}
 static const unsigned char *activeCuts;
-static void livingPrepare(void);
+static int studyTurn=-1;
+static const Uint16 *loadTurn(int turn,int words) {
+    if (studyTurn!=turn) {
+        const Uint32 *dir=(const Uint32 *)BEARING_DATA;
+        unpackCel(BEARING_DATA+dir[1+turn],turnScratch,FIELD_POSES*words*2);
+        studyTurn=turn;
+    }
+    return turnScratch;
+}
 void paintUnits(void) {
     fieldFurniture();
-    livingPrepare();
     effectsInit();
     int a=game.race[0],b=game.race[1];
     int pair=(a==2 || b==2)?((a==1 || b==1)?2:1):0;
-    const unsigned char *cuts=fieldCuts+pair*(3*KINDS+9)*8;
+    const unsigned char *cuts=fieldCuts+pair*(BEARINGS)*8;
+    if (game.mission==-1) pilotPalettes(a);
     if (activeCuts==cuts) return;
     activeCuts=cuts;
     volatile Uint16 *v;
-    for (int k=0;k<3*KINDS+9;k++) {
+    for (int k=0;k<BEARINGS;k++) {
         const unsigned char *cut=cuts+8*k;
         if (!cut[2]) continue;
-        const Uint32 *bank=k<3*KINDS?wingFrames:meridianTurns;
-        const Uint16 *record=(const Uint16 *)((const unsigned char *)bank+bank[k<3*KINDS?k:k-3*KINDS]);
+        int turn=k-CHASSIS_COUNT;
+        int id=turn>=0?turn/4:k;
+        const Uint16 *record=(const Uint16 *)((const unsigned char *)wingFrames+wingFrames[id]);
         int stride=fieldUnits(cut,6)*8, rowWords=cut[2]/4;
         v=(volatile Uint16 *)(SpriteVRAM+CHASSIS_VRAM+fieldUnits(cut,4)*8);
         for (int i=0;i<16;i++) *v++=record[i];
+        if (turn>=0) {
+            int words=rowWords*cut[3];
+            const Uint16 *src=loadTurn(turn,words);
+            for (int pose=0;pose<FIELD_POSES;pose++) {
+                for (int i=0;i<words;i++) *v++=*src++;
+                for (int i=words;i<stride/2;i++) *v++=0;
+            }
+            continue;
+        }
         Uint16 *idle=celScratch+FRAME_BYTES/2;
         expandField(record,0,idle);
         for (int pose=0;pose<FIELD_POSES;pose++) {
@@ -691,7 +728,29 @@ static void unitMarks(int side,int index,Point p,int top) {
 }
 #include "living_actors.inc"
 #include "weather.inc"
-static void drawVehicle(int s, int i,unsigned frame) {
+/* Projected headings SE, S, SW, W, NW, N, NE, E. Both consumers
+   reflect the image after picking the appropriate orthographic camera. */
+static const signed char angle[8]={-1,1,-1,3,0,2,0,3};
+static const unsigned char *vehicleCut(int idx,int facing) {
+    int a=angle[facing];
+    int bearing=a<0?idx:CHASSIS_COUNT+idx*4+a;
+    return activeCuts+8*bearing;
+}
+/* Live Armory views share the install scratch. A turn costs one
+   decompression. Later poses read the same cropped strip in work RAM. */
+const Uint16 *studyBearing(int race,int kind,int facing,int pose) {
+    if (angle[facing]<0) return loadFieldPose(chassisPalette(race,kind),pose);
+    int idx=chassisIndex(race,kind);
+    const unsigned char *cut=vehicleCut(idx,facing);
+    int row=cut[2]>>2,words=row*cut[3];
+    const Uint16 *src=loadTurn(idx*4+angle[facing],words)+pose*words;
+    for (int n=0;n<FRAME_BYTES/2;n++) celScratch[n]=0;
+    Uint16 *out=celScratch+12*cut[1]+(cut[0]>>2);
+    for (int y=0;y<cut[3];y++,out+=12)
+        for (int x=0;x<row;x++) out[x]=*src++;
+    return celScratch;
+}
+static void drawVehicle(int s, int i,unsigned frame,int pilot) {
     Vehicle *v = &game.field[s][i];
     Point pos = v->position;
     if (v->hp <= 0)
@@ -718,13 +777,8 @@ static void drawVehicle(int s, int i,unsigned frame) {
         unsigned phase=((game.tick>>(stride[race][k]))+i*7)&31;
         pose=1+((phase*10)>>5);
     } else if (game.fighting && v->cooldown>0 && v->cooldown<=4) pose=11;
-    int idx=chassisIndex(race,k), bearing=idx;
-    if (!race && k<3) {
-        static const signed char angle[]={-1,0,-1,1,1,2,1,-1};
-        int a=angle[v->facing];
-        if (a>=0) bearing=3*KINDS+k*3+a;
-    }
-    const unsigned char *cut=activeCuts+8*bearing;
+    int idx=chassisIndex(race,k);
+    const unsigned char *cut=vehicleCut(idx,v->facing);
     int addr=CHASSIS_VRAM+fieldUnits(cut,4)*8;
     SPRITE sprite = {0};
     Point facing = heading[v->facing];
@@ -735,6 +789,12 @@ static void drawVehicle(int s, int i,unsigned frame) {
                    : !s && k==0 && !v->variant && (game.kits&ACE_LICENSE)
                      ? ELITE_CLUT_BASE+race*32
                      : v->variant ? SPECIALIST_VRAM+idx*32 : addr)/8;
+    if (!s && i==pilot) {
+        sprite.COLR=(PILOT_INK+32*(v->variant!=0))/8;
+        /* A pilot stays above overlapping chassis and scenery, below
+           the shield reaction and meters. Keep clear of SGL's near plane. */
+        depth=depth>Z_PILOT+25?depth-25:Z_PILOT;
+    }
     sprite.SIZE = ((cut[2]/8) << 8) | cut[3];
     sprite.SRCA = (addr + 32 + pose*fieldUnits(cut,6)*8)/8;
     sprite.XA = p.u - 160 - 24 + ((sprite.CTRL & 0x10) ? 48-cut[0]-cut[2] : cut[0]);
@@ -742,7 +802,6 @@ static void drawVehicle(int s, int i,unsigned frame) {
     fieldLighting(&sprite,p,frame,v->flash,sprite.CTRL&0x10);
     if (!pose) restingBody(&sprite,race,k,s,i,frame,depth);
     else slSetSprite(&sprite,depth*65536);
-    livingUnit(&sprite,race,k,s,i,frame,depth,!pose?0:pose<=10?1:2);
     unitMarks(s,i,p,cut[1]);
 }
 /* Both live slots start as pose zero. A model has one phase per frame, so
@@ -922,7 +981,8 @@ static void relay(unsigned frame) {
 
 #include "prism_land.inc"
 #include "living_land.inc"
-void arena(unsigned frame) {
+void arena(unsigned frame) { arenaForPilot(frame,-1); }
+void arenaForPilot(unsigned frame,int pilot) {
     int loc = game.locale;
     /* NBG1 registers latch one presentation BEFORE the VDP1 list built
        below reaches scanout. Feed the matching previously submitted camera. */
@@ -956,7 +1016,7 @@ void arena(unsigned frame) {
     for (int s = 0; s < 2; s++) {
         if (game.mission!=-2) structures(s,frame);
         for (int i = 0; i < game.count[s]; i++)
-            drawVehicle(s,i,frame);
+            drawVehicle(s,i,frame,pilot);
     }
 }
 
@@ -995,6 +1055,30 @@ void deploymentGrid(int column,int row,int kind,int variant,int moving) {
              p.v+(reach*ring[j][1]>>6)+(ring[j][1]>0?1:ring[j][1]<0?-1:0)*(size.v-1)*4,
              3,2,0,RGB(24,24,12),460);
 }
+static void markerBar(int x,int y,int w,int h,Uint16 color,int z) {
+    quad((Point){x,y},(Point){x+w-1,y},(Point){x+w-1,y+h-1},(Point){x,y+h-1},color,z);
+}
+#include "tactical_map.inc"
+static void selectedHull(int index) {
+    const Vehicle *v=&game.field[0][index];
+    Point p=project(v->position.u,v->position.v,0);
+    if (p.u<0 || p.u>=320 || p.v<30 || p.v>184 || v->hp<=0) return;
+    int kind=v->kind;
+    int top=vehicleCut(chassisIndex(game.race[0],kind),v->facing)[1];
+    int x=p.u-9,y=p.v-36+top-11;
+    int full=fleetRatings(0,kind,v->variant).hull;
+    int n=v->hp>=full?16:(v->hp*16+full-1)/full;
+    if (y<28) y=28;
+    /* Only the pilot has a hull bar. It stays readable through contact,
+       even when a near chassis occludes the normal team crest. */
+    markerBar(x,y,18,4,RGB(1,2,4),86);
+    markerBar(x+1,y+1,n,2,n>8?RGB(8,31,25):n>4?RGB(31,24,7):RGB(31,9,6),85);
+    if (v->shield>0) {
+        int sh=v->shield>8?16:v->shield*2;
+        markerBar(x+1,y-1,sh,1,RGB(11,22,31),84);
+    }
+    markerBar(x+8,y+4,3,2,RGB(31,31,25),84);
+}
 void fieldCursor(Point target,int selected,int wing) {
     if (selected<0) return;
     for (int i=0;i<game.count[0];i++) if ((wing || selected==i) && game.field[0][i].hp>0) {
@@ -1002,6 +1086,7 @@ void fieldCursor(Point target,int selected,int wing) {
         tile(p.u-6,p.v+5,12,2,1,RGB(10,31,22),451);
         if (i==selected && game.orderU[i]) rails(game.orderU[i]-6,game.orderV[i]-5,11,11,RGB(7,26,20),449);
     }
+    selectedHull(selected);
     rails(target.u-7,target.v-7,15,15,RGB(31,27,11),448);
     tile(target.u-2,target.v-1,5,2,0,RGB(31,31,23),448);
 }

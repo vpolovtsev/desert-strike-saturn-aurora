@@ -62,6 +62,9 @@ const struct { unsigned int body_bytes; Match state; } crowd_fixture = { sizeof(
     .result = 0, .tick = 0, .relayOwner = -1,
     .seals = {''' + ('1,1' if storm else '0,0') + '''},
     .slots = {20, 20}, .count = {40, 40},
+    /* One posted pilot restores at the center of the two formations.
+       Zero is unposted, so map u=300 is stored as 301. */
+    .orderU = {301}, .orderV = {40},
     .fort = {{{11,1},{15,1}},{{11,1},{15,1}}},
     .roster = {
         {''' + slot_rows[0] + "},\n        {" + slot_rows[1] + "}\n    },\n    .field = {\n        {" + field_rows[0] + "},\n        {" + field_rows[1] + "}\n    }\n}};\n"
@@ -136,6 +139,7 @@ def seed(source: Path, destination: Path, storm=False) -> dict:
             "stormfront": storm, "race": [2, 2], "defender": 2, "mission": -1, "locale": 2,
             "fighting": 1, "wave": 12, "relayOwner": -1,
             "occupied_cells_per_side": 20, "living_units_per_side": 40,
+            "pilot_order": [300, 40],
             "kit_variants": "alternating 0/1", "kind": 0,
         },
         "purpose": "render pressure only; not campaign, balance, or timing evidence",

@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from atlas_proof import run_dir
-from formation_proof import read_commands, texture
+from formation_proof import chassis_colors, read_commands, texture
 from planetfall_optics import channels, section
 from terrain_proof import native, rgb555
 
@@ -168,7 +168,9 @@ def inspect(run, label, rows, words):
         palette_addr = b[3] * 8
         require(palette_addr + 32 <= len(vram), label + ': body CLUT outside VRAM')
         palette = resident[palette_addr//2:palette_addr//2+16]
-        colors = palette[pixels]
+        # Lantern's VDP1 field light is interpolated in screen-facing
+        # coordinates before clipping. Preserve the CLUT opacity bit.
+        colors = chassis_colors(vram, b, pixels) | (palette[pixels] & 0x8000)
         x, y = signed(b[6]) + 160, signed(b[7]) + 112
         h, w = pixels.shape
         x0, y0, x1, y1 = max(0, x), max(0, y), min(320, x+w), min(224, y+h)

@@ -109,6 +109,20 @@ function Press-Key([string]$name, [int]$duration = 150) {
     }
     if ($name -ne 'EXIT') { Wait-Emulation 150 }
 }
+# Files appear before their final compressed block. A video capture
+# can make this window long enough to copy an empty PNG or partial gzip.
+function Test-EmulatorWriteComplete([string]$path) {
+    $reader = $null
+    try {
+        $reader = [IO.File]::Open($path, [IO.FileMode]::Open,
+            [IO.FileAccess]::Read, [IO.FileShare]::None)
+        return ($reader.Length -gt 0)
+    } catch [IO.IOException] {
+        return $false
+    } finally {
+        if ($reader) { $reader.Dispose() }
+    }
+}
 function Save-State([string]$label) {
     if ($label -notmatch '^[a-zA-Z0-9_-]+$') { throw "Invalid state label: $label" }
     $dir = Join-Path $run 'mcs'
@@ -117,7 +131,9 @@ function Save-State([string]$label) {
     $deadline = (Get-Date).AddSeconds(5)
     do {
         $state = Get-ChildItem $dir -Filter '*.mc0' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($state -and (!$previous -or $state.LastWriteTimeUtc -gt $previous.LastWriteTimeUtc)) { break }
+        if ($state -and (!$previous -or $state.LastWriteTimeUtc -gt $previous.LastWriteTimeUtc)) {
+            if (Test-EmulatorWriteComplete $state.FullName) { break }
+        }
         if ((Get-Date) -gt $deadline) { throw "No new emulator state for $label" }
         Wait-Emulation 100
     } while ($true)
@@ -130,7 +146,7 @@ function Save-Frame([string]$label) {
     $deadline = (Get-Date).AddSeconds(5)
     do {
         $images = @(Get-ChildItem -LiteralPath $snaps -Filter '*.png' | Sort-Object LastWriteTimeUtc)
-        if ($images.Count -gt $before) { break }
+        if ($images.Count -gt $before -and (Test-EmulatorWriteComplete $images[-1].FullName)) { break }
         if ((Get-Date) -gt $deadline) { throw "No emulator snapshot produced for $label" }
         Wait-Emulation 100
     } while ($true)

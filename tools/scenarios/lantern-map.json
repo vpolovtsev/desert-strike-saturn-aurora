@@ -1,0 +1,9 @@
+[
+ {"wait_ms":18100,"key":"START"},{"wait_ms":1450,"key":"C"},
+ {"wait_ms":2250,"key":"L"},{"wait_ms":230,"capture":"map","state":"map"},
+ {"key":"RIGHT","hold_ms":200},{"key":"DOWN","hold_ms":170},{"wait_ms":200,"capture":"aim"},
+ {"key":"R"},{"wait_ms":210,"capture":"relay"},
+ {"key":"X"},{"key":"A"},{"wait_ms":250,"capture":"post","state":"post"},
+ {"key":"C"},{"wait_ms":230,"capture":"cycle"},{"key":"B"},{"wait_ms":300,"capture":"released"},{"key":"L"},{"wait_ms":330,"capture":"return"},
+ {"key":"Y"},{"wait_ms":780,"capture":"command"}
+]

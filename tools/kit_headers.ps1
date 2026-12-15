@@ -44,4 +44,8 @@ if($neutral.Length -lt 48 -or $neutral.Length -gt 0x16000) { throw 'Neutral anim
 Copy-Item -LiteralPath $fort.FullName -Destination 'build/disc/FORTS.BIN' -Force
 Copy-Item -LiteralPath $neutral.FullName -Destination 'build/disc/NEUTRAL.BIN' -Force
 $header += "#define FORT_MOTION_BYTES $($fort.Length)`n#define NEUTRAL_MOTION_BYTES $($neutral.Length)`n"
+$turns = Get-Item -LiteralPath 'assets/bearings.bin'
+if($turns.Length -le 244 -or $turns.Length -gt 0x1e000) { throw 'Turn clips exceed low-RAM reservation' }
+Copy-Item -LiteralPath $turns.FullName -Destination 'build/disc/TURNS.BIN' -Force
+$header += "#define BEARING_BYTES $($turns.Length)`n"
 [IO.File]::WriteAllText('build/terrain_size.h',$header,[Text.Encoding]::ASCII)

@@ -21,6 +21,17 @@ typedef char MotionDirectorySize[(sizeof(MotionClip)==8)?1:-1];
 typedef char FortClipFits[(FORT_MOTION_BYTES>=9*8 && FORT_MOTION_BYTES<=0x1a000)?1:-1];
 typedef char NeutralClipFits[(NEUTRAL_MOTION_BYTES>=6*8 && NEUTRAL_MOTION_BYTES<=0x16000)?1:-1];
 
+typedef char BearingClipFits[(BEARING_BYTES>244 && BEARING_BASE+BEARING_BYTES<=0x002e0000)?1:-1];
+
+static int bearingBankValid(void) {
+    const Uint32 *dir=(const Uint32 *)BEARING_DATA;
+    Uint32 checksum=0;
+    if (dir[1]!=244) return 0;
+    for (int i=1;i<=60;i++)
+        if ((dir[i]&1) || dir[i]>=BEARING_BYTES || (i>1 && dir[i]<=dir[i-1])) return 0;
+    for (int i=4;i<BEARING_BYTES;i++) checksum=checksum*33+BEARING_DATA[i];
+    return checksum==dir[0];
+}
 static int loadFile(char *name,void *address,int size) {
     GfsDirId info;
     Sint32 fid=GFS_NameToId((Sint8 *)name);
@@ -85,7 +96,9 @@ int terrainStoreInit(void) {
         !loadFile("FORTS.BIN",(void *)FORT_MOTION_DATA,FORT_MOTION_BYTES) ||
         !motionDirectoryValid(FORT_MOTION_DATA,FORT_MOTION_BYTES,9,0) ||
         !loadFile("NEUTRAL.BIN",(void *)NEUTRAL_MOTION_DATA,NEUTRAL_MOTION_BYTES) ||
-        !motionDirectoryValid(NEUTRAL_MOTION_DATA,NEUTRAL_MOTION_BYTES,6,1)) return 0;
+        !motionDirectoryValid(NEUTRAL_MOTION_DATA,NEUTRAL_MOTION_BYTES,6,1) ||
+        !loadFile("TURNS.BIN",(void *)BEARING_DATA,BEARING_BYTES) ||
+        !bearingBankValid()) return 0;
     directory = (const volatile Uint32 *)((const unsigned char *)TERRAIN_DATA +
                                          TERRAIN_ATLAS_OFFSET);
     if (!atlasDirectoryValid(directory)) return 0;

@@ -81,6 +81,11 @@ int main(void) {
     check(retained==80*15,"unchanged label is not redrawn");
 
     paperRect(40,180,120,15);
+    for (int digit=0;digit<=9;digit++) {
+        uiNumber(40,180,120,10+digit,UI_VALUE);
+        bounds(40,180,120,15,&lx,&ty,&rx,&by,&n);
+        check(n && rx==159,"every figure reaches the numeric right edge");
+    }
     uiNumber(40,180,120,10,UI_VALUE);
     bounds(40,180,120,15,&lx,&ty,&rx,&by,&n);
     check(n && rx==159,"right-aligned double-digit value");

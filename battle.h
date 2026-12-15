@@ -49,6 +49,11 @@ typedef struct {
 extern Match game;
 /* Presentation only, overwritten on each battle tick; never journaled. */
 extern unsigned char pursuing[2][MAX_UNITS];
+/* Visual-only Harp bounces. Target slot plus one, or zero for no jump. */
+extern unsigned char harpLinks[2][MAX_UNITS][2];
+/* Visual arrival of the first hit in a simultaneous volley. */
+enum { BOLT_TICKS=8, BOUNCE_TICKS=2 };
+extern unsigned char barrierDelay[2][MAX_UNITS];
 extern const Unit units[3][KINDS];
 extern const Point heading[8];
 extern const char *kitName[3][KINDS], *kitInfo[3][KINDS];
@@ -75,6 +80,7 @@ int unitCost(int race, int kind, int variant);
 typedef struct { short hull, shot, reach, cycle; } Ratings;
 Ratings ratings(int race, int kind, int variant);
 Ratings fleetRatings(int side, int kind, int variant);
+int openingShield(int race,int kind,int variant);
 typedef struct { int now[3], next[3]; } WorkStats;
 int workRank(int side, int item);
 int workLimit(int item);

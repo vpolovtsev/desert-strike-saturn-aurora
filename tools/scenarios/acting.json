@@ -1,8 +1,8 @@
 [
-  {"wait_ms":14000,"key":"START"},
-  {"wait_ms":350,"key":"C"},
-  {"capture":"01-approach"},
-  {"wait_ms":350,"capture":"02-closing"},
+  {"wait_ms":18000,"key":"START"},
+  {"wait_ms":1500,"key":"C"},
+  {"wait_ms":1950,"capture":"01-approach"},
+  {"wait_ms":250,"capture":"02-closing","state":"02-dense-engagement"},
   {"wait_ms":350,"capture":"03-opening-fire"},
   {"wait_ms":550,"capture":"04-engagement"},
   {"wait_ms":650,"capture":"05-salvo"},

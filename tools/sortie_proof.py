@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import cel_codec
-from ink_wing import PAIRS, RECORDS, SLOTS, active_records
+from lantern_layout import BASE, PAIRS, RECORDS, SLOTS, active_records, turn_bank
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = (96, 80)
@@ -49,7 +49,12 @@ def sample(path):
 
 def score(actual, indices, clut):
     opaque = indices != 0
-    expected = rgb_from_clut(clut)[indices]
+    # NBG0 is the top layer (CC_TOP). CLRate30_2 applies the same 30/32
+    # weight over NBG1 terrain or visible VDP1 actors. A PNG cannot recover
+    # the underlying channel, so predict the midpoint of its 0..255 range.
+    # The maximum deviation remains eight display levels per channel.
+    foreground = rgb_from_clut(clut)[indices].astype(np.int16)
+    expected = (30 * foreground + 2 * 128) // 32
     delta = np.abs(actual.astype(np.int16) - expected.astype(np.int16))
     matches = np.all(delta <= TOLERANCE, axis=2) & opaque
     count = int(opaque.sum())
@@ -137,9 +142,13 @@ def main(run):
                     draw.text((x, y + 82), NAMES[race][kind], fill=(232,229,207))
 
     extra = {}
-    for view,suffix in enumerate(("flank","rear","action"),1):
-        path=run / f"r0-k3-{suffix}.png"
-        extra[suffix],_=require_match(path,views[3*4+view],palettes[3][0])
+    # The short legacy scenario supplies one turntable. The Lantern tour
+    # supplies all 15, so one missing view in that set is a hard failure.
+    rotating = range(15) if (run / "r0-k0-flank.png").exists() else (3,)
+    for idx in rotating:
+        for view,suffix in enumerate(("flank","rear","action"),1):
+            name=f"r{idx//5}-k{idx%5}-{suffix}"
+            extra[name],_=require_match(run / (name+".png"),views[idx*4+view],palettes[idx][0])
 
     banks=field_bank(wing,15)
     poses_for_live=[np.repeat(np.repeat(tex,2,axis=1),2,axis=0) for tex in banks[3][1]]
@@ -157,12 +166,18 @@ def main(run):
         if fraction<MIN_MATCH: raise ValueError(f"{name}: no matching Patchwing pose ({fraction:.3%})")
         motion[name]=dict(pose=p,matching_opaque=matched,opaque=count,fraction=round(fraction,6))
 
-    bearings=field_bank((ROOT/'assets/union-turns.bin').read_bytes(),9)
+    bearings=turn_bank(banks)
     cuts=(ROOT/'assets/field-cuts.bin').read_bytes()
     if len(cuts)!=len(PAIRS)*RECORDS*8: raise ValueError('wrong field crop count')
     groups=banks+bearings
+    if len(groups)!=RECORDS or len(bearings)!=4*len(banks):
+        raise ValueError('each chassis must have a primary and four additional bearings')
+    for idx, (_, keys) in enumerate(banks):
+        views = [keys, *(frames for _,frames in bearings[4*idx:4*idx+4])]
+        if len({tuple(im.tobytes() for im in view) for view in views})!=5:
+            raise ValueError(f'chassis {idx} has duplicate viewing angles')
     for g,(clut,frames) in enumerate(groups):
-        if g>=15 and not np.array_equal(clut,banks[(g-15)//3][0]):
+        if g>=15 and not np.array_equal(clut,banks[(g-15)//4][0]):
             raise ValueError('turns must share their main chassis palette')
         if len({tex.tobytes() for tex in frames})!=POSES:
             raise ValueError(f'bearing {g} does not have {POSES} distinct poses')
@@ -176,7 +191,7 @@ def main(run):
                 if cut!=bytes(8): raise ValueError(f'pair {pair}: inactive bearing {g} has a cut')
                 continue
             x,y,w,h,base,step=struct.unpack('>4B2H',cut)
-            a=0x40000+8*base;b=a+32+POSES*step*8
+            a=BASE+8*base;b=a+32+POSES*step*8
             if a%32: raise ValueError(f'pair {pair}: bearing {g} has an unaligned VDP1 CLUT')
             if not w or not h or not step or step*8<w*h//2 or w%8 or x%4 or x+w>48 or y+h>40:
                 raise ValueError(f'pair {pair}: invalid bearing crop {g}')
@@ -198,18 +213,116 @@ def main(run):
             if len(set(cropped))!=POSES:
                 raise ValueError(f'pair {pair}: cropped bearing {g} has duplicate poses')
 
+    if len(dimensions)!=RECORDS:
+        raise ValueError('at least one bearing is absent from every fleet pairing')
     gallery.save(run / "sortie-roster.png")
     report = {"run": str(run), "source_assets": {"studio_views": str(studio_path),
-              "wing_frames": str(wings_path), "specialist_cluts": str(specialists_path)},
+              "wing_frames": str(wings_path), "specialist_cluts": str(specialists_path),
+              "bearings": str(ROOT / "assets/bearings.bin")},
               "opaque_pixel_tolerance": TOLERANCE, "required_match_fraction": MIN_MATCH,
+              "composite": "30/32 NBG0, unknown 2/32 backing channel centered at 128",
               "armory": matches, "additional_views": extra, "motion": motion,
-              "field_frames": field_counts, "directional_frames":9*POSES,
+              "field_frames": field_counts, "directional_frames":len(bearings)*POSES,
               "gallery": str(run / "sortie-roster.png")}
     (run / "sortie-proof.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"Verified {len(matches)} armory captures, {15*POSES} poses and {9*POSES} directional frames; {run/'sortie-proof.json'}")
+    print(f"Verified {len(matches)} armory captures, {len(banks)*POSES} poses and {len(bearings)*POSES} directional frames; {run/'sortie-proof.json'}")
+
+
+def check_loop(run, poses, palette):
+    """Compare complete 96x80 card frames, including newly uncovered dial pixels."""
+    import cv2
+    video=cv2.VideoCapture(str(run/'display.mov'))
+    if not video.isOpened():raise ValueError("Missing lossless Armory capture")
+    ref=np.asarray(Image.open(run/'k0-v0-h3.png').convert('RGB'))[8:232,5:325]
+    y,x=np.indices((80,96))
+    u=np.where(x<48,47-x,x-48)
+    v=np.where(y<40,39-y,y-40)
+    radius=u*u+v*v
+    rim=((radius>=1130)&(radius<1196))|((u==0)&(v>=32))|((v==0)&(u>=32)&(u<=39))
+    grid=(radius<1030)|(x%16==0)|(y%16==0)
+    matte=np.where(rim[:,:,None],(5,10,14),np.where(grid[:,:,None],(3,7,10),(2,5,8)))*8
+    expected=[]
+    for tex in poses:
+        indices=np.repeat(np.repeat(tex[:,::-1],2,axis=0),2,axis=1)
+        colors=np.where(indices[:,:,None]!=0,rgb_from_clut(palette)[indices],matte)
+        expected.append((30*colors+2*128)//32)
+    expected=np.array(expected,dtype=np.int16)
+    # The west-heading footer plus the stock label identify the long hold.
+    start=int(24*video.get(cv2.CAP_PROP_FPS))
+    video.set(cv2.CAP_PROP_POS_FRAMES,start)
+    states,segments=[],[]
+    for n in range(start,int(video.get(cv2.CAP_PROP_FRAME_COUNT))):
+        ok,raw=video.read()
+        if not ok:break
+        h,w=raw.shape[:2]
+        frame=raw[::h//240,::w//330,::-1][8:232,5:325]
+        if (np.array_equal(frame[203:215,229:306],ref[203:215,229:306]) and
+                np.array_equal(frame[7:20,225:303],ref[7:20,225:303])):
+            if not states or states[-1][0]!=n-1: segments.append(len(states))
+            states.append((n,frame[42:122,16:112].copy()))
+        elif states and len(states)>180:break
+    video.release()
+    if not segments:raise ValueError("Cannot locate the west-facing hold")
+    pairs=zip(segments,[*segments[1:],len(states)])
+    first,last=max(pairs,key=lambda p:p[1]-p[0])
+    # Skip the two title-change boundaries. Keep every mid-animation sync.
+    checked=states[first+2:last-2]
+    cache,results={},[]
+    for n,im in checked:
+        key=im.tobytes()
+        if key not in cache:
+            delta=np.abs(expected-im)
+            bad=np.count_nonzero(np.any(delta>TOLERANCE,axis=3),axis=(1,2))
+            best=int(np.argmin(bad))
+            cache[key]=(best,int(bad[best]))
+        results.append([n,*cache[key]])
+    report=dict(frames=len(results),poses=sorted({p for _,p,_ in results}),
+                mixed=[r for r in results if r[2]],tolerance=TOLERANCE,
+                pixels_per_frame=96*80,measurements=results)
+    (run/'turntable-loop.json').write_text(json.dumps(report,indent=2)+'\n')
+    print('Hold:',len(results),'frames,',len(report['poses']),'poses,',len(report['mixed']),'off-model frames')
+    if len(results)<180 or len(report['poses'])!=16 or report['mixed']:
+        raise ValueError("Incomplete or mixed-pose Armory playback")
+
+
+def turntable(run):
+    """Test both trigger directions, palette and model changes against real field strips."""
+    run=Path(run).resolve()
+    primary=field_bank((ROOT/'assets/wing-frames.bin').read_bytes(),15)
+    turns=turn_bank(primary)
+    specialists=np.frombuffer((ROOT/'assets/specialist-cluts.bin').read_bytes(),
+                              dtype=">u2").reshape(15,16)
+    compass=(-1,1,-1,3,0,2,0,3)
+    wanted=[(0,kit,h) for kit in (0,1) for h in range(8)]+[(1,0,3),(1,1,3)]
+    results=[]
+    for idx,kit,h in wanted:
+        path=run/f'k{idx}-v{kit}-h{h}.png'
+        actual=sample(path)
+        angle=compass[h]
+        palette,poses=primary[idx] if angle<0 else turns[4*idx+angle]
+        if kit: palette=specialists[idx]
+        candidates=[]
+        for pose,indices in enumerate(poses):
+            if 2<=h<=4: indices=indices[:,::-1]
+            image=np.repeat(np.repeat(indices,2,axis=1),2,axis=0)
+            good,count,fraction=score(actual,image,palette)
+            candidates.append((fraction,pose,good,count))
+        fraction,pose,good,count=max(candidates)
+        if fraction<MIN_MATCH:
+            raise ValueError(f"{path.name}: field pose match {fraction:.3%} below 99%")
+        results.append(dict(capture=path.name,pose=pose,matching_opaque=good,opaque=count,
+                            fraction=fraction))
+    (run/'turntable-proof.json').write_text(json.dumps(results,indent=2)+'\n')
+    print('Eight headings in both kits plus two chassis changes. Lowest opacity match',
+          min(r['fraction'] for r in results))
+    if (run/'display.mov').exists():
+        check_loop(run,turns[3][1],primary[0][0])
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python tools/sortie_proof.py RUN")
-    main(sys.argv[1])
+    if len(sys.argv)==3 and sys.argv[1]=="--turntable":
+        turntable(sys.argv[2])
+    elif len(sys.argv)==2:
+        main(sys.argv[1])
+    else:
+        raise SystemExit("usage: python tools/sortie_proof.py [--turntable] RUN")

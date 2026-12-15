@@ -1,0 +1,15 @@
+[
+  {"wait_ms":18100,"key":"START"},
+  {"wait_ms":1450,"key":"C"},
+  {"wait_ms":1550,"key":"L"},
+  {"wait_ms":90,"capture":"scan0","state":"scan0"},
+  {"wait_ms":90,"capture":"scan1","state":"scan1"},
+  {"wait_ms":90,"capture":"scan2","state":"scan2"},
+  {"wait_ms":90,"capture":"scan3","state":"scan3"},
+  {"wait_ms":90,"capture":"scan4","state":"scan4"},
+  {"wait_ms":90,"capture":"scan5","state":"scan5"},
+  {"wait_ms":90,"capture":"scan6","state":"scan6"},
+  {"wait_ms":90,"capture":"scan7","state":"scan7"},
+  {"key":"L"},
+  {"wait_ms":400,"capture":"resume"}
+]

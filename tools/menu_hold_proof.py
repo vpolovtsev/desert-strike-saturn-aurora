@@ -54,12 +54,21 @@ def audit(run, coff):
     common=set.intersection(*planes)
     if not common: raise ValueError('no persistent world raster across three paused states')
     world=np.frombuffer(max(common,key=lambda b: np.count_nonzero(np.frombuffer(b,'<u2'))),'<u2').reshape(224,320)
-    actor=channels(world); through=(28*paper+4*actor)//32
-    floor_only = (28*paper+4*base)//32
+    if not int(reg[0xec//2])&1 or int(reg[0x108//2])&31 != 1:
+        raise ValueError('Command blend is not 30/32 over the field')
+    actor=channels(world); through=(30*paper+2*actor)//32
+    floor_only = (30*paper+2*base)//32
     visible = ((hud&0x8000)!=0) & ((world&0x8000)!=0)
-    visible &= (np.max(abs(through-floor_only),axis=2)>=2) & (np.max(abs(through-paper),axis=2)>=2)
+    # A 2/32 contribution usually shifts only one RGB555 level. Test
+    # exact colors on pixels which neither opaque paper nor the terrain
+    # below it could explain. Honor terrain-only color offset on NBG1.
+    if int(reg[0x110//2])&2:
+        start=0x11a if int(reg[0x112//2])&2 else 0x114
+        grade=np.array([((int(reg[a//2])+256)&511)-256 for a in (start,start+2,start+4)])
+        floor_only=(30*paper*8+2*np.clip(8*base+grade,0,255))//256
+    visible &= np.any(through!=floor_only,axis=2) & np.any(through!=paper,axis=2)
     def scan(label): return rgb555(native(cv2.imread(str(run/(label+'.png')))))
-    seen = scan('hold-c'); exact = int(np.sum(visible & (np.max(abs(channels(seen)-through),axis=2)<=1)))
+    seen = scan('hold-c'); exact = int(np.sum(visible & np.all(channels(seen)==through,axis=2)))
     if visible.sum()<100 or exact<visible.sum()*.98: raise ValueError(f'actors not seen through panel: {exact}/{visible.sum()}')
     if not np.array_equal(seen,scan('hold-b')): raise ValueError('untouched command changed at native scanout')
     bodies=sum(is_body(q) for _,q in read_commands(state)[1]); live=sum(bool(k) for k in fx[14::18])

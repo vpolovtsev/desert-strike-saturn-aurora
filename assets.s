@@ -32,10 +32,6 @@ _fieldFittings:
 _fieldSheets:
     .incbin "build/field-bank.lz"
     .align 2
-    .global _meridianTurns
-_meridianTurns:
-    .incbin "assets/union-turns.bin"
-    .align 2
     .global _slipwayPlate
 _slipwayPlate:
     .incbin "assets/slipway.lz"
@@ -63,6 +59,14 @@ _fleetOrbits:
     .global _ordnanceAtlas
 _ordnanceAtlas:
     .incbin "assets/ordnance.bin"
+    .align 2
+    .global _chargeAtlas
+_chargeAtlas:
+    .incbin "assets/charge.bin"
+    .align 2
+    .global _streakAtlas
+_streakAtlas:
+    .incbin "assets/streaks.bin"
     .align 2
     .global _impactBasins
 _impactBasins:

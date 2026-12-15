@@ -12,12 +12,14 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from formation_proof import FIELD_TOP, FIELD_BOTTOM, horizontal_light
+from lantern_layout import PAIRS, RECORDS, turn_bank
 from sortie_proof import field_bank
 
 ROOT = Path(__file__).resolve().parents[1]
 RACES = ("meridian", "court", "choir")
-OUT = ROOT / "build" / "qa" / "groundglass"
-FIELD = slice(26, 162)
+OUT = ROOT / "build" / "qa" / "lantern"
+FIELD = slice(FIELD_TOP, FIELD_BOTTOM)
 
 
 def native(raw):
@@ -61,22 +63,54 @@ def anchors(words, mask):
     return sets
 
 
+def fixture_lights(locale):
+    """Replicate the ambient and discharge entries in weather.inc:skyInstall.
+
+    qa_acting.py stages free skirmishes with locale == player fleet. A
+    single table entry must explain every matching pixel of a body.
+    """
+    tint = ((8, 5, 2), (3, 6, 8), (3, 8, 5))
+    def endpoint(hue, neutral, light):
+        return sum((neutral + light*channel//8) << (i*5)
+                   for i, channel in enumerate(tint[hue]))
+    tables = set()
+    for n in range(8):
+        tables.add((endpoint(locale, 14, n+2), endpoint(locale, 14, n)))
+        if n:
+            near, far = endpoint(0, 16, n + n//2), endpoint(0, 16, n//3)
+            tables.update(((near, far), (far, near)))
+    return sorted(tables)
+
+
 def make_templates(race, primary, turns, specialists):
-    result = []
+    result, probes = [], []
+    lights = fixture_lights(race)
+    cuts = (ROOT / "assets/field-cuts.bin").read_bytes()
+    pair = next(i for i, p in enumerate(PAIRS) if race in p)
     for kind in range(5):
         index = race * 5 + kind
-        banks = [("primary", primary[index])]
-        if race == 0 and kind < 3:
-            banks += [(f"turn{a}", turns[kind * 3 + a]) for a in range(3)]
-        for bearing, (base, poses) in banks:
-            for kit, palette in (("base", base), ("specialist", specialists[index])):
+        banks = [("primary", index, primary[index])]
+        banks += [(name, 15 + index * 4 + a, turns[index * 4 + a])
+                  for a, name in enumerate(("rear", "down", "up", "side"))]
+        for bearing, record, (base, poses) in banks:
+            at = (pair * RECORDS + record) * 8
+            cx, cy, cw, ch = cuts[at:at+4]
+            palettes = [("base", base), ("specialist", specialists[index])]
+            for label, source in palettes[:]:
+                chosen = np.array(source, dtype=np.uint16, copy=True)
+                chosen[1] = 9 | (31 << 5) | (26 << 10)
+                palettes.append((label + "_pilot", chosen))
+            for kit, palette in palettes:
                 palette = np.asarray(palette, dtype=np.uint16) & 0x7fff
                 for pose, indices in enumerate(poses):
+                    crop = indices[cy:cy+ch, cx:cx+cw]
                     for flip in (False, True):
-                        image = indices[:, ::-1] if flip else indices
+                        image = crop[:, ::-1] if flip else crop
                         yy, xx = np.nonzero(image)
                         if not len(yy):
                             continue
+                        # Light spans the full VDP1 cut, including padding.
+                        shaded = horizontal_light(palette[image], lights)
                         top, left = int(yy.min()), int(xx.min())
                         image = image[top:yy.max() + 1, left:xx.max() + 1]
                         mask = image != 0
@@ -85,41 +119,78 @@ def make_templates(race, primary, turns, specialists):
                         if not sets:
                             continue
                         y, x = np.nonzero(mask)
+                        values = shaded[:, y+top, x+left]
+                        for group in sets:
+                            points = group + [group[-1]] * (4-len(group))
+                            ay, ax = np.asarray(points, dtype=int).T[:2]
+                            probes.append(np.column_stack((
+                                np.full(len(lights), len(result)), np.arange(len(lights)),
+                                shaded[:, ay+top, ax+left],
+                                np.tile(ay, (len(lights), 1)), np.tile(ax, (len(lights), 1)))))
                         result.append(dict(kind=kind, pose=pose, bearing=bearing,
                                            kit=kit, flip=flip, y=y, x=x, w=image.shape[1],
-                                           h=image.shape[0], top=top, left=left,
-                                           values=words[mask], anchors=sets))
-    return result
+                                           h=image.shape[0], top=cy+top,
+                                           left=(48-cx-cw if flip else cx)+left,
+                                           values=values))
+    return result, np.vstack(probes).astype(np.int32), lights
+
+
+def origins(field, probes):
+    """Find exact four-anchor hits for a single fixture light per template.
+
+    Reject probes with absent colors first, then join to the field by the
+    first anchor's RGB555 value. Bound temporary memory on flat scenes.
+    """
+    height, width = field.shape
+    counts = np.bincount(field.ravel(), minlength=32768)
+    present = probes[np.all(counts[probes[:, 2:6]] > 0, axis=1)]
+    if not len(present):
+        return set()
+    sorted_pixels = np.argsort(field.ravel())
+    starts = counts.cumsum() - counts
+    sizes = counts[present[:, 2]]
+    ends = sizes.cumsum()
+    found = set()
+    first = 0
+    while first < len(present):
+        offset = ends[first] - sizes[first]
+        stop = max(first+1, np.searchsorted(ends, offset + 250000, side='right'))
+        rows = np.arange(first, stop)
+        ids = np.repeat(rows, sizes[rows])
+        positions = np.arange(len(ids)) + offset - ends[ids] + sizes[ids]
+        flat = sorted_pixels[starts[present[ids, 2]] + positions]
+        y, x = divmod(flat, width)
+        y -= present[ids, 6]
+        x -= present[ids, 10]
+        for j in range(1, 4):
+            py, px = y + present[ids, 6+j], x + present[ids, 10+j]
+            valid = (y >= 0) & (x >= 0) & (py < height) & (px < width)
+            ok = np.flatnonzero(valid)
+            hits = ok[field[py[ok], px[ok]] == present[ids[ok], 2+j]]
+            ids, y, x = ids[hits], y[hits], x[hits]
+            if not len(ids):
+                break
+        found.update(zip(present[ids, 0], present[ids, 1], y, x))
+        first = stop
+    return found
 
 
 def observe(field, templates):
-    # Build each color's coordinate list at most once per frame.
-    cache, matches = {}, []
+    patterns, probes, lights = templates
+    matches = []
     height, width = field.shape
-    for t in templates:
+    for candidate, light, iy, ix in sorted(origins(field, probes)):
+        t = patterns[candidate]
+        y, x = int(iy), int(ix)
         h, w = t["h"], t["w"]
-        origins = set()
-        for group in t["anchors"]:
-            ay, ax, color = group[0]
-            if color not in cache:
-                cache[color] = np.nonzero(field == color)
-            y, x = cache[color]
-            y, x = y - ay, x - ax
-            valid = (y >= 0) & (x >= 0) & (y + h <= height) & (x + w <= width)
-            y, x = y[valid], x[valid]
-            for by, bx, value in group[1:]:
-                if not len(y): break
-                keep = field[y + by, x + bx] == value
-                y, x = y[keep], x[keep]
-            origins.update(zip(y.tolist(), x.tolist()))
-        support = len(t["values"])
-        if support < 32:
+        values = t["values"][light]
+        support = len(values)
+        if support < 32 or y+h > height or x+w > width:
             continue
-        for y, x in origins:
-            same = int(np.count_nonzero(field[y + t["y"], x + t["x"]] == t["values"]))
-            fraction = same / support
-            if fraction > (0.95 if support < 100 else 0.85) and same >= 32:
-                matches.append((fraction, same, y, x, h, w, t))
+        same = int(np.count_nonzero(field[y + t["y"], x + t["x"]] == values))
+        fraction = same / support
+        if fraction > (0.95 if support < 100 else 0.85) and same >= 32:
+            matches.append((fraction, same, y, x, h, w, dict(t, light=lights[light])))
 
     # Competing templates for the same sprite must not award indistinguishable poses.
     matches.sort(key=lambda m: (m[0], m[1]), reverse=True)
@@ -138,7 +209,8 @@ def observe(field, templates):
             else:
                 remaining.append(other)
         matches = remaining
-        if any(r[0] == best[0] and r[6]["pose"] != t["pose"] for r in rivals):
+        if any(r[0] == best[0] and (r[6]["pose"], r[6]["bearing"]) !=
+               (t["pose"], t["bearing"]) for r in rivals):
             continue
         accepted.append(best)
     return accepted
@@ -146,10 +218,10 @@ def observe(field, templates):
 
 def main(runs):
     primary = field_bank((ROOT / "assets/wing-frames.bin").read_bytes(), 15)
-    turns = field_bank((ROOT / "assets/union-turns.bin").read_bytes(), 9)
+    turns = turn_bank(primary)
     specialists = np.frombuffer((ROOT / "assets/specialist-cluts.bin").read_bytes(),
                                 dtype=">u2").reshape(15, 16)
-    report = {"method": "native RGB555 opaque-pixel exact matches; sparse palette anchors",
+    report = {"method": "native RGB555 exact matches under one horizontal fixture light per body",
               "sampling": "every second presentation from the restore input window",
               "races": {}}
     reels=[]
@@ -162,12 +234,14 @@ def main(runs):
         fps = movie.get(cv2.CAP_PROP_FPS)
         if total <= 0 or fps <= 0:
             raise ValueError(f"{run}: movie has no usable frame count or frame rate")
-        start = max(0, int(13.5*fps))
+        start = max(0, int(19.0*fps))
         movie.set(cv2.CAP_PROP_POS_FRAMES, start)
         templates = make_templates(race, primary, turns, specialists)
         counts = [Counter() for _ in range(5)]
+        bearings = [Counter() for _ in range(5)]
         examples = [dict() for _ in range(5)]
         sampled, frames, action = 0, [], []
+        previous = None
         for n in range(start, total):
             ok, raw = movie.read()
             if not ok:
@@ -176,7 +250,10 @@ def main(runs):
                 continue
             frame = native(raw)
             field = frame[FIELD]
-            found = observe(rgb555(field), templates)
+            words = rgb555(field)
+            if previous is None or not np.array_equal(previous, words):
+                found = observe(words, templates)
+                previous = words
             sampled += 1
             frames.append(np.ascontiguousarray(field[:,:,::-1]))
             action.append(sum((1 if 1 <= m[6]['pose'] <= 10 else
@@ -184,10 +261,11 @@ def main(runs):
             for fraction, same, y, x, h, w, t in found:
                 kind, pose = t["kind"], t["pose"]
                 counts[kind][pose] += 1
+                bearings[kind][t["bearing"]] += 1
                 examples[kind].setdefault(str(pose), {
                     "frame": n, "seconds": round(n / fps, 3),
                     "field_xy": [x, y], "bearing": t["bearing"], "kit": t["kit"],
-                    "flip": t["flip"], "matched_pixels": same,
+                    "flip": t["flip"], "light_endpoints": t["light"], "matched_pixels": same,
                     "fraction": round(fraction, 4)})
         movie.release()
         # Choose a real rolling 1.6s take with the most visible acting;
@@ -199,7 +277,7 @@ def main(runs):
         chassis = []
         for kind in range(5):
             poses = sorted(counts[kind])
-            chassis.append({"kind": kind, "poses": poses,
+            chassis.append({"kind": kind, "poses": poses, "bearings": dict(bearings[kind]),
                             "counts": {str(p): counts[kind][p] for p in poses},
                             "examples": examples[kind]})
         visible_chassis = [kind for kind in range(5) if counts[kind]]
@@ -214,7 +292,7 @@ def main(runs):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "acting-motion.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     strips=[Image.fromarray(np.concatenate(row,axis=1)) for row in zip(*reels)]
-    strips[0].save(OUT/'groundglass-combat.webp',save_all=True,append_images=strips[1:],
+    strips[0].save(OUT/'lantern-combat.webp',save_all=True,append_images=strips[1:],
                    duration=round(2000/fps),loop=0,lossless=True)
     for name,r in report['races'].items():
         print(name, [c['poses'] for c in r['chassis']])

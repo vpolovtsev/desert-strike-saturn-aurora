@@ -81,7 +81,7 @@ def optical(record):
     active = record['screen'] in (1, 2, 6, 9, 10, 11, 12, 13)
     require(bool(record['ccctl'] & 1) == active, f'{name}: NBG0 CC enable disagrees with screen')
     if active:
-        require(record['ccrna'] & 31 == 3, f'{name}: NBG0 ratio is not 28:4')
+        require(record['ccrna'] & 31 == 1, f'{name}: NBG0 ratio is not 30:2')
     # Avoid assumptions about sprite priority, palette-coded sprites and moving actors.
     empty = np.all(fb == 0, axis=0)
     fg = channels(hud)
@@ -100,7 +100,7 @@ def optical(record):
     direct = (base & 0x8000) != 0
     eligible = empty & direct
     # Grade and blend in the native 8-bit mixer domain before RGB555 reduction.
-    predicted = ((fg * 8 * 28 + bg8 * 4) // 32) // 8 if active else fg
+    predicted = ((fg * 8 * 30 + bg8 * 2) // 32) // 8 if active else fg
     close = np.all(np.abs(seen - predicted) <= 1, axis=2)
     opaque = np.all(np.abs(seen - fg) <= 1, axis=2)
     distinct = np.max(np.abs(predicted - fg), axis=2) >= 2
@@ -110,7 +110,7 @@ def optical(record):
     unchanged = outside & np.all(np.abs(seen - bg) <= 1, axis=2)
     # Also expose the competing post-mixer offset hypothesis for diagnosis;
     # only the independently predicted per-layer model counts as a pass.
-    post = np.clip((fg * 8 * 28 + ungraded8 * 4) // 32 + grade, 0, 255) // 8 if active else fg
+    post = np.clip((fg * 8 * 30 + ungraded8 * 2) // 32 + grade, 0, 255) // 8 if active else fg
     error = np.max(np.abs(seen - predicted), axis=2)
     post_error = np.max(np.abs(seen - post), axis=2)
     return {'eligible': int(sample.sum()), 'blend_matches': int(matched.sum()),

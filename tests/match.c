@@ -366,7 +366,119 @@ static void relay(void) {
     }
 }
 static void noPurchases(void) {}
+static void clearApproach(void) {
+    for (int race=0;race<3;race++) {
+        operation(race,0,race,-1,KINDS,31);
+        for (int s=0;s<=1;s++) {
+            assert(slotAt(s,2,1) && slotAt(s,race==2?1:3+race,race==2?3:6));
+            assert(game.credits[s]==16-2*unitCost(race,0,0));
+            for (int k=0;k<KINDS;k++) assert(fitsCell(s,2,4,k));
+        }
+        operation(race,0,race,0,KINDS,31);
+        assert(slotAt(0,1,3));
+    }
+    /* Start on exactly coincident coordinates. Staggered steers must
+       split the pairs symmetrically without losing forward progress. */
+    operation(0,0,0,-1,KINDS,31);
+    game.fighting=1;
+    for (int s=0;s<=1;s++) for (int i=0;i<2;i++)
+        game.field[s][i].position=(Point){s?500:100,88};
+    Match start=game;
+    for (int t=1;t<=12;t++) {
+        battle();
+        for (int i=0;i<2;i++) {
+            Point a=game.field[0][i].position,b=game.field[1][i].position;
+            assert(a.u==100+t && b.u==500-t);
+            assert(a.v+b.v==FIELD_WIDTH);
+        }
+    }
+    assert(game.field[0][0].position.v-game.field[0][1].position.v>=8);
+    game=start;
+    fieldOrder(0,(Point){108,88});
+    for (int t=0;t<8;t++) battle();
+    assert(game.field[0][0].position.u==108 && game.field[0][0].position.v==88);
+    for (int line=0;line<=FIELD_WIDTH;line+=FIELD_WIDTH) {
+        game=start;
+        for (int i=0;i<2;i++) game.field[0][i].position.v=line;
+        for (int t=0;t<48;t++) {
+            battle();
+            for (int i=0;i<2;i++)
+                assert((unsigned)game.field[0][i].position.v<=FIELD_WIDTH);
+        }
+    }
+}
+static void spreadRadius(void) {
+    /* Neighbors on the new boundary take damage. One step past is safe.
+       The same gap still clears the older campaign effect. */
+    for (int race=1;race<=2;race++) for (int mode=0;mode<3;mode++) {
+        operation(race,1,0,mode==2?0:-1,KINDS,31);
+        if (mode==1) game.seals[0]=game.seals[1]=1;
+        game.count[0]=1;game.count[1]=3;game.fighting=1;
+        Vehicle *v=game.field[0], *other=game.field[1];
+        v->kind=race; v->variant=race==2; v->position=(Point){260,80};
+        for (int i=0;i<3;i++) {
+            other[i].position=(Point){273+(i?(race==1?24:19)+i-1:0),80};
+            other[i].hp=10;other[i].cooldown=60;
+        }
+        battle();
+        assert(other[0].hp<10 && other[2].hp==10);
+        assert((other[1].hp<10)==(mode!=2));
+    }
+}
+static void freeOpening(void) {
+    newMatch(1,0);
+    assert(openingShield(1,0,1)==8 && openingShield(1,4,0)==4);
+    assert(openingShield(2,2,1)==2 && openingShield(2,2,0)==0);
+    game.credits[0]=12;
+    int n=game.count[0];
+    recruit(0,4,5,4,0);
+    assert(game.count[0]==n+1 && game.field[0][n].shield==4);
+    newStorm(1,0,2);
+    assert(openingShield(1,4,1)==0 && openingShield(2,2,1)==0);
+    operation(1,0,2,1,KINDS,31);
+    assert(openingShield(1,4,1)==0 && openingShield(2,2,1)==0);
+    for (int storm=0;storm<=1;storm++) {
+        operation(1,2,0,-1,KINDS,31);
+        if (storm) game.seals[0]=game.seals[1]=1;
+        game.fighting=1;
+        game.count[0]=1; game.count[1]=3;
+        Vehicle *harp=&game.field[0][0];
+        harp->hp=10; harp->kind=1; harp->position=(Point){260,80};
+        for (int j=0;j<3;j++) {
+            Vehicle *kite=&game.field[1][j];
+            kite->position=(Point){276+j*5,80};
+            kite->cooldown=60; kite->hp=6;
+        }
+        battle();
+        assert(harp->volleys==1 && game.field[1][0].hp==3);
+        assert(game.field[1][1].hp==(storm?3:4) && game.field[1][2].hp==(storm?3:5));
+        assert(harpLinks[0][0][0]==2 && harpLinks[0][0][1]==3);
+        assert(barrierDelay[1][0]==BOLT_TICKS && barrierDelay[1][1]==BOLT_TICKS);
+        assert(barrierDelay[1][2]==BOLT_TICKS+BOUNCE_TICKS);
+        battle();
+        assert(!harpLinks[0][0][0] && !harpLinks[0][0][1]);
+        assert(!barrierDelay[1][0] && !barrierDelay[1][1] && !barrierDelay[1][2]);
+    }
+}
 static void stormfront(void) {
+    /* The Court can contest the first site without surrendering its
+       slower post-volley pace. Both teams use the same rule. */
+    newStorm(1,0,1);
+    game.count[0]=game.count[1]=1;
+    game.fighting=1;
+    for (int s=0;s<2;s++)
+        game.field[s][0].position=(Point){s?500:100,64};
+    battle();
+    assert(game.field[0][0].position.u==101 && game.field[1][0].position.u==499);
+    game.field[0][0].volleys=game.field[1][0].volleys=1;
+    battle();
+    battle();
+    assert(game.field[0][0].position.u==102 && game.field[1][0].position.u==498);
+    newMatch(1,0);
+    game.count[0]=1; game.count[1]=0; game.fighting=1;
+    game.field[0][0].position=(Point){100,64};
+    battle();
+    assert(game.field[0][0].position.u==100);
     for (int locale = 0; locale < 3; locale++) {
         for (int side = 0; side < 2; side++) {
             newStorm(0, locale, locale);
@@ -990,6 +1102,8 @@ static void broodBombard(void) {
 }
 
 int main(void) {
+    clearApproach();
+    spreadRadius();
     broodBombard();
     testCampaign();
     testTactics();
@@ -1006,6 +1120,7 @@ int main(void) {
     terrainCombat();
     denseRoster();
     relay();
+    freeOpening();
     stormfront();
     overtime();
     denseFullSkirmish();

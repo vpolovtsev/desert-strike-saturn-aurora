@@ -90,14 +90,22 @@ class Project:
         executable = self.qa / "match-test.exe"
         batch = self.qa / "native-test.cmd"
         compile_args = ["cl", "/nologo", "/O2", "/std:c11", "/UNDEBUG", *sources, "/Fe:match-test.exe"]
+        typography = self.qa / "type-test.exe"
+        type_args = ["cl", "/nologo", "/O2", "/std:c11", "/UNDEBUG",
+                     "/I" + str(self.root / "tests"), str(self.root / "tests" / "typography.c"),
+                     "/Fe:type-test.exe"]
         batch.write_text("@echo off\ncall \"" + str(setup) + "\" >nul\nif errorlevel 1 exit /b %errorlevel%\n" +
                          subprocess.list2cmdline(compile_args) + "\nif errorlevel 1 exit /b %errorlevel%\n" +
-                         '"' + str(executable) + '"\nexit /b %errorlevel%\n', encoding="utf-8")
+                         '"' + str(executable) + '"\nif errorlevel 1 exit /b %errorlevel%\n' +
+                         subprocess.list2cmdline(type_args) + "\nif errorlevel 1 exit /b %errorlevel%\n" +
+                         '"' + str(typography) + '"\nexit /b %errorlevel%\n', encoding="utf-8")
         log = self.run(["cmd.exe", "/d", "/c", str(batch)], "native-test", cwd=self.qa)
-        return {"executable": str(executable), "asserts_enabled": True,
+        return {"executable": str(executable), "typography": str(typography), "asserts_enabled": True,
                 "result": log.read_text(encoding="utf-8", errors="replace").splitlines()[-4:]}
 
     def check(self):
+        from lantern_layout import SLOTS, check_layout
+
         cfg = self.config
         artifacts = {name: self.path(value) for name, value in cfg["artifacts"].items()}
         for name, path in artifacts.items():
@@ -137,7 +145,18 @@ class Project:
         command_end = command_base + commands*32
         require(limit == constant("SortList") < command_base < command_end <= dma < 0x06100000,
                 f"Invalid SGL layout: commands [{command_base:#x},{command_end:#x}), DMA={dma:#x}")
-        require(program in artifacts["iso"].read_bytes(), "ISO does not contain linked 0.bin")
+        require((commands + 6) * 32 <= 0x10000, "SGL table would exceed reserved VDP1 space")
+        require(set(SLOTS) <= {(lo, hi) for lo, hi, _ in ranges},
+                "Chassis VDP1 slots differ from the manifest")
+        cuts = self.path("assets/field-cuts.bin").read_bytes()
+        offset = address("fieldCuts") - start
+        require(offset >= 0 and program[offset:offset+len(cuts)] == cuts,
+                "Linked fieldCuts differs from the current directory; rebuild the Saturn program")
+        banks = check_layout(cuts, self.path("assets/bearings.bin").read_bytes())
+        image = artifacts["iso"].read_bytes()
+        require(program in image, "ISO does not contain linked 0.bin")
+        for name in ("fort-motion.bin", "neutral-motion.bin", "bearings.bin"):
+            require((self.root / "assets" / name).read_bytes() in image, f"ISO missing motion bank: {name}")
         cue = artifacts["cue"]
         cue_text = cue.read_text(encoding="ascii")
         entries = re.findall(r'^\s*FILE\s+"([^"]+)"\s+(BINARY|WAVE)\s*$', cue_text, re.MULTILINE)
@@ -164,6 +183,7 @@ class Project:
                     frames = wav.getnframes()
                     require(len(wav.readframes(frames)) == frames * 4, f"Truncated WAV: {name}")
         return {"packed_assets": len(cfg["assets"]), "audio_tracks": len(cfg["tracks"]),
+                "chassis_banks": banks,
                 "sgl_commands": commands, "command_end": hex(command_end),
                 "dma_base": hex(dma), "dma_headroom_bytes": dma-command_end,
                 "vdp1_ranges": len(ranges), "program_end": hex(end), "work_area": hex(limit),

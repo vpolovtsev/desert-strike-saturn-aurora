@@ -8,11 +8,19 @@ enum { FX_FLIGHT_FRAMES=7, FX_FLEET_FRAMES=12,
        FX_BYTES=FX_CLUTS+(FX_FLIGHT_FRAMES+3*FX_FLEET_FRAMES)*128 };
 typedef char EffectFits[(FX_BASE+FX_BYTES<=0x77c20)?1:-1];
 extern const Uint32 ordnanceAtlas[FX_BYTES/4];
+enum { CHARGE_BASE=0x67000, CHARGE_ARCS=4, CHARGE_RINGS=3,
+       CHARGE_BYTES=32+CHARGE_ARCS*128+CHARGE_RINGS*288 };
+typedef char ChargeBounds[(CHARGE_BASE+CHARGE_BYTES<=0x67580)?1:-1];
+enum { STREAK_BASE=0x74be0, STREAK_BYTES=8*128 };
+typedef char StreakBounds[(STREAK_BASE+STREAK_BYTES<=0x75000)?1:-1];
+typedef char FixedPointFlight[(BOLT_TICKS==8)?1:-1];
+extern const Uint32 streakAtlas[STREAK_BYTES/4];
+extern const Uint32 chargeAtlas[CHARGE_BYTES/4];
 #define LIMIT 64
 enum { TRACER, DUAL, LANCE, RESONANCE, COIL_A, COIL_B, GLOB,
        CORE, FRONT, DEBRIS_A, DEBRIS_B, SUPPORT, IGNITE, FLASH, SHOCK,
        PLUME, SHRED, EMBERS, ASH };
-enum { TRAVEL, BLAST, MOTE, AURA };
+enum { TRAVEL, BLAST, MOTE, AURA, ARC, BARRIER, SWEEP };
 typedef struct {
     /* 1/16 world units: even the 1080-unit expedition fits in a short. */
     short u,v,du,dv;
@@ -23,7 +31,7 @@ static Effect effects[LIMIT];
 static short hp[2][MAX_UNITS], wall[2][2], base[2];
 static unsigned char previousShield[2][MAX_UNITS];
 static struct {short u,v;} previousPosition[2][MAX_UNITS];
-static int oldCount[2], oldWave, shotDelay, deathDelay;
+static int oldCount[2], oldWave, shotDelay, deathDelay, releasing;
 /* Tactical inlays end before the scar bank; rival CLUTs start at 0x7c000. */
 enum { SCAR_BASE=0x7b500, SCAR_CLUT=32, SCAR_IMAGE=256, SCAR_IMAGES=9,
        SCAR_END=SCAR_BASE+SCAR_CLUT+SCAR_IMAGES*SCAR_IMAGE,
@@ -156,6 +164,10 @@ void effectsInit(void) {
     for (int i=0;i<SCAR_IMAGES*SCAR_IMAGE/2;i++) ink[i]=celScratch[i];
     volatile Uint32 *out=(volatile Uint32 *)(SpriteVRAM+FX_BASE);
     for (int i=0;i<FX_BYTES/4;i++) out[i]=ordnanceAtlas[i];
+    out=(volatile Uint32 *)(SpriteVRAM+CHARGE_BASE);
+    for (int i=0;i<CHARGE_BYTES/4;i++) out[i]=chargeAtlas[i];
+    out=(volatile Uint32 *)(SpriteVRAM+STREAK_BASE);
+    for (int i=0;i<STREAK_BYTES/4;i++) out[i]=streakAtlas[i];
 }
 
 /* Primary shots and blasts may reclaim settling motes, never each other. */
@@ -191,16 +203,13 @@ static void burst(Point p, int race, int large) {
 static void fire(Point from, Point to, int race, int kind, int height) {
     Effect *q;
     Point a, b;
-    int dx, dy, ax, ay;
+    int dx, dy, ax, ay, span;
     if (kind==3) {
         spawn(from, AURA, race, SUPPORT, 14, 22);
         return;
     }
-    if (height==10 && game.mission!=-2 && isMelee(race,kind)) {
-        scarImpact(to,0);
-        spawn(to,BLAST,race,CORE,14,12);
-        return;
-    }
+    int melee=height==10 && game.mission!=-2 && isMelee(race,kind);
+    if (melee) scarImpact(to,0);
     q=allocate(1);
     if (!q) return;
     q->u=from.u*16; q->v=from.v*16;
@@ -209,18 +218,29 @@ static void fire(Point from, Point to, int race, int kind, int height) {
     b=project(to.u,to.v,7);
     dx=b.u-a.u; dy=b.v-a.v;
     ax=dx<0 ? -dx : dx; ay=dy<0 ? -dy : dy;
-    q->dirX=dx<0 ? -1 : 1; q->dirY=dy<0 ? -1 : 1;
-    if (ay*2<ax) q->dirY=0;
-    else if (ax*2<ay) q->dirX=0;
+    /* Q5 tangent. Approximate the length once per launch so the long
+       axis follows the actual projection, even on shallow diagonals. */
+    span=ax>ay ? ax+((ay*3)>>3) : ay+((ax*3)>>3);
+    int scale=span ? 8192/span : 0;
+    q->dirX=span ? (dx*scale+128)>>8 : 32;
+    q->dirY=(dy*scale+128)>>8;
     q->height=height;
+    if (melee) {
+        q->u=to.u*16; q->v=to.v*16; q->du=q->dv=0;
+        q->type=SWEEP; q->race=race; q->frame=0;
+        q->age=0; q->life=8; q->size=22; q->active=1;
+        return;
+    }
     q->type=TRAVEL; q->race=race;
     q->frame=race==0 ? (kind==0 ? DUAL : TRACER) :
              race==1 ? (kind==2 ? RESONANCE : LANCE) :
              (kind==2 ? GLOB : COIL_A);
-    q->age=0; q->life=8; q->size=kind==2 ? 18 : 13; q->active=1;
+    q->age=0; q->life=BOLT_TICKS; q->size=kind==2 ? 18 : 13; q->active=1;
 }
 void effectsBefore(void) {
     oldWave=game.wave;
+    releasing=stormMode() && game.relayOwner>=0 &&
+              (game.relayCharge==1 || game.relayCharge==-1);
     for (int s=0; s<2; s++) {
         base[s]=game.base[s];
         oldCount[s]=game.count[s];
@@ -233,25 +253,48 @@ void effectsBefore(void) {
         for (int t=0; t<2; t++) wall[s][t]=game.fort[s][t].hp;
     }
 }
+static void chainLinks(int side,int index,Point primary) {
+    Point from=primary;
+    for (int hop=0;hop<2;hop++) {
+        int j=harpLinks[side][index][hop]-1;
+        if (j<0 || j>=oldCount[1-side]) break;
+        Point to={previousPosition[1-side][j].u,previousPosition[1-side][j].v};
+        Effect *q=allocate(0);
+        if (!q) return;
+        /* Keep both impact points fixed in the world. The first link
+           arrives with the parent bolt. The second follows two ticks later. */
+        q->u=from.u*16; q->v=from.v*16;
+        q->du=to.u*16; q->dv=to.v*16;
+        q->type=ARC; q->race=1; q->age=0; q->height=BOLT_TICKS+hop*BOUNCE_TICKS;
+        q->life=q->height+6; q->active=1;
+        from=to;
+    }
+}
 void effectsAfter(void) {
     int shot[2]={0,0}, breach=0, death=0;
     if (shotDelay) shotDelay--;
     if (deathDelay) deathDelay--;
     for (int s=0; s<2; s++) {
-        /* deploy() reuses the array only after alive reaches zero. Old-live
-           entries on that tick really died; the replacement slots didn't. */
+        /* A Stormfront lock can send survivors back to muster. Never
+           present replacement slots as casualties of a mutual wipe. */
         for (int i=0; i<oldCount[s]; i++) {
             Vehicle *v=&game.field[s][i];
-            if (hp[s][i]<=0) continue;
+            if (hp[s][i]<=0 || (oldWave!=game.wave && releasing)) continue;
             if (oldWave==game.wave && v->flash==6) {
                 /* A Pod or a simultaneous casualty still gets its last shot. */
                 fire(v->position,v->aim,game.race[s],v->kind,10);
+                if (game.mission!=-2 && game.race[s]==1 && v->kind==1)
+                    chainLinks(s,i,v->aim);
                 if (v->position.u>=camera-130 && v->position.u<=camera+130) shot[s]=1;
             }
             if (oldWave!=game.wave || v->hp<=0) {
                 burst((Point){previousPosition[s][i].u,previousPosition[s][i].v},game.race[s],0);
                 if (previousPosition[s][i].u>=camera-130 &&
                     previousPosition[s][i].u<=camera+130) death=1;
+            } else if (v->shield<previousShield[s][i]) {
+                int lag=game.mission==-2 ? 0 : barrierDelay[s][i];
+                Point hit={previousPosition[s][i].u,previousPosition[s][i].v};
+                spawn(hit,BARRIER,game.race[s],lag,lag+7,21);
             } else if (v->hp>hp[s][i] || v->shield>previousShield[s][i])
                 spawn(v->position,AURA,game.race[s],SUPPORT,10,14);
         }
@@ -280,49 +323,138 @@ void effectsAfter(void) {
             shotDelay=5;
         }
 }
+static void drawnCharge(const Effect *q,Point world) {
+    Point p=project(world.u,world.v,10);
+    if (p.u < -48 || p.u >= 368 || p.v < -48 || p.v >= 272) return;
+    SPRITE sprite={0};
+    sprite.PMOD=0x88;
+    sprite.COLR=CHARGE_BASE/8;
+    if (q->type==ARC) {
+        if (q->age<q->height) return;
+        int tick=q->age-q->height;
+        Point end=project(q->du>>4,q->dv>>4,10);
+        int dx=end.u-p.u,dy=end.v-p.v;
+        int ax=dx<0?-dx:dx,ay=dy<0?-dy:dy;
+        int span=ax>ay?ax:ay;
+        if (span<2) return;
+        int scale=(tick<3?3:2)*256/span;
+        int nx=dy*scale>>8,ny=-(dx*scale>>8);
+        sprite.SRCA=(CHARGE_BASE+32+(tick*2/3)*128)/8;
+        sprite.SIZE=(4<<8)|8; sprite.CTRL=2;
+        sprite.XA=p.u+nx-160; sprite.YA=p.v+ny-112;
+        sprite.XB=end.u+nx-160; sprite.YB=end.v+ny-112;
+        sprite.XC=end.u-nx-160; sprite.YC=end.v-ny-112;
+        sprite.XD=p.u-nx-160; sprite.YD=p.v-ny-112;
+    } else {
+        if (q->age<q->frame) return;
+        int tick=q->age-q->frame;
+        int cel=tick<2?0:tick<4?1:2;
+        int r=(q->size>>1)+tick;
+        sprite.SRCA=(CHARGE_BASE+32+128*CHARGE_ARCS+cel*288)/8;
+        sprite.SIZE=(3<<8)|24; sprite.CTRL=1;
+        sprite.XA=p.u-160-r; sprite.YA=p.v-112-r;
+        sprite.XC=p.u-160+r; sprite.YC=p.v-112+r;
+    }
+    /* Keep short-lived chain paths and shield edges visible over the pilot. */
+    slSetSprite(&sprite,Z_CHARGE*65536);
+}
+/* Stretch a paired 32x8 ribbon between the original hardpoint and the
+   traveling core. Reproject the launch position to keep it world-locked
+   during a camera pan. The same Q5 normal drives the head and the ribbon. */
+static void energyTrail(const Effect *q,Point p,int depth) {
+    int u=(q->u-q->du*q->age)>>4;
+    int v=(q->v-q->dv*q->age)>>4;
+    Point a=project(u,v,q->height);
+    int dx=p.u-a.u,dy=p.v-a.v;
+    if (dx*dx+dy*dy<36) return;
+    int nx=(q->dirY+4)>>3,ny=(q->dirX+4)>>3;
+    SPRITE sprite={0};
+    sprite.CTRL=2; sprite.PMOD=0x88;
+    sprite.COLR=(FX_BASE+q->race*32)/8;
+    sprite.SRCA=(STREAK_BASE+128*(4+2*q->race+((q->age>>1)&1)))/8;
+    sprite.SIZE=0x408;
+    sprite.XA=a.u-160+nx; sprite.YA=a.v-112-ny;
+    sprite.XB=p.u-160+nx; sprite.YB=p.v-112-ny;
+    sprite.XC=p.u-160-nx; sprite.YC=p.v-112+ny;
+    sprite.XD=a.u-160-nx; sprite.YD=a.v-112+ny;
+    slSetSprite(&sprite,(depth+1)*65536);
+}
 void effectsDraw(int advance) {
+    int lights=8;
     for (int i=0; i<LIMIT; i++) {
         Effect *q=&effects[i];
         Point world, p;
         int frame, size;
         if (!q->active) continue;
         world.u=q->u>>4; world.v=q->v>>4;
+        if (q->type==ARC || q->type==BARRIER) {
+            drawnCharge(q,world);
+            if (advance && ++q->age>=q->life) q->active=0;
+            continue;
+        }
         p=project(world.u,world.v,q->type==TRAVEL ?
-                  7+(((q->height-7)*(8-q->age))>>3) : 5);
+                  7+(((q->height-7)*(BOLT_TICKS-q->age))>>3) : q->type==SWEEP?9:5);
         frame=q->frame; size=q->size;
-        if (q->type==TRAVEL && frame==COIL_A && (q->age&1)) frame=COIL_B;
+        if (q->type==TRAVEL) {
+            if (frame==COIL_A && (q->age&1)) frame=COIL_B;
+            if (frame==GLOB) p.v-=(q->age*(8-q->age))>>1;
+        }
+        /* Limit the extra ground sprites in large volleys. Reject
+           effects outside the camera margin before charging a slot. */
+        if (lights && p.u>=-24 && p.u<344 && p.v>=-24 && p.v<248 &&
+            ((q->type==BLAST && q->age<8) || q->type==AURA)) {
+            int r=q->type==AURA ? 9+q->age : size/2+(q->age<4?q->age:7-q->age);
+            groundLight((Point){p.u,p.v+5},q->race,r);
+            lights--;
+        }
         if (q->type==BLAST) {
-            if (q->age<10) groundLight((Point){p.u,p.v+5},q->race,
-                                       size/2+(q->age<4?q->age:9-q->age));
             static const unsigned char bloom[24]={CORE,CORE,IGNITE,IGNITE,FLASH,FLASH,
                 FLASH,FRONT,FRONT,SHOCK,SHOCK,PLUME,PLUME,PLUME,SHRED,SHRED,
                 SHRED,EMBERS,EMBERS,EMBERS,ASH,ASH,ASH,ASH};
             int key=q->life==14?(q->age*7>>2):q->life==18?(q->age*11>>3):q->age;
             frame=bloom[key];
-            size=(size*(key<8?7+key*2:key<14?22:19))>>4;
-            p.v-=key>>2;
-        } else if (q->type==AURA) groundLight((Point){p.u,p.v+5},q->race,10+(q->age&7));
-        else if (q->type==MOTE) frame=(q->age&4) ? DEBRIS_A : DEBRIS_B;
+            /* Ordinary contact is a brief spark, deaths get the full
+               crown and an additional plume above the footprint. */
+            size=(size*(key<8?10+key:key<14?19:18))>>4;
+            p.v-=key>>(q->life==14?3:1);
+        } else if (q->type==AURA) {
+            p.v-=q->age+3;
+            if (q->age<3) size-=3-q->age;
+            if (q->life-q->age<4) size-=2*(4-q->life+q->age);
+        } else if (q->type==MOTE) {
+            frame=(q->age&4) ? DEBRIS_A : DEBRIS_B;
+            p.v-=(q->age*(q->life-q->age))>>4;
+            if (q->life-q->age<6) size=(size*3)>>2;
+        }
         if (p.u>=-48 && p.u<368 && p.v>=-48 && p.v<272) {
             SPRITE sprite={0};
             sprite.CTRL=1; sprite.PMOD=0x88;
             sprite.COLR=(FX_BASE+q->race*32)/8;
             sprite.SRCA=(FX_BASE+FX_CLUTS+(frame+(frame>=CORE?q->race*FX_FLEET_FRAMES:0))*128)/8;
             sprite.SIZE=(2<<8)|16;
-            if (q->type==TRAVEL) {
-                int half=size>>1, dx, dy;
-                if (q->dirX && q->dirY) half=(half*3)>>2;
-                dx=q->dirX*half; dy=q->dirY*half;
+            int depth=depthAt(world)-8;
+            /* Debris can coast beyond the front edge of the battlefield. */
+            if (depth<Z_PARTICLE) depth=Z_PARTICLE;
+            if (q->type==TRAVEL || q->type==SWEEP) {
+                if (q->type==SWEEP) {
+                    sprite.SRCA=(STREAK_BASE+128*(q->age>>1))/8;
+                    depth=Z_SWEEP;
+                } else if (q->race<2 && size>=18 && q->age>=2)
+                    energyTrail(q,p,depth);
+                int half=size>>1;
+                int span=frame==GLOB || q->type==SWEEP ? half : half+1+(q->age>>1);
+                int dx=(q->dirX*span+16)>>5, dy=(q->dirY*span+16)>>5;
+                int nx=(q->dirY*half+16)>>5, ny=(q->dirX*half+16)>>5;
                 sprite.CTRL=2;
-                sprite.XA=p.u-160-dx+dy; sprite.YA=p.v-112-dy-dx;
-                sprite.XB=p.u-160+dx+dy; sprite.YB=p.v-112+dy-dx;
-                sprite.XC=p.u-160+dx-dy; sprite.YC=p.v-112+dy+dx;
-                sprite.XD=p.u-160-dx-dy; sprite.YD=p.v-112-dy+dx;
+                sprite.XA=p.u-160-dx+nx; sprite.YA=p.v-112-dy-ny;
+                sprite.XB=p.u-160+dx+nx; sprite.YB=p.v-112+dy-ny;
+                sprite.XC=p.u-160+dx-nx; sprite.YC=p.v-112+dy+ny;
+                sprite.XD=p.u-160-dx-nx; sprite.YD=p.v-112-dy+ny;
             } else {
                 sprite.XA=p.u-160-(size>>1); sprite.YA=p.v-112-(size>>1);
                 sprite.XC=sprite.XA+size; sprite.YC=sprite.YA+size;
             }
-            slSetSprite(&sprite,(depthAt(world)-8)*65536);
+            slSetSprite(&sprite,depth*65536);
         }
         /* A held glass overlay resubmits the same shot without moving it,
            consuming it or stamping another crater. */
@@ -332,10 +464,12 @@ void effectsDraw(int advance) {
             if (q->type==TRAVEL) {
                 /* Eight equal fixed-point steps end exactly at the firing aim. */
                 Point target={q->u>>4,q->v>>4};
-                int race=q->race;
-                scarImpact(target,q->size>=18);
-                q->active=0;
-                spawn(target,BLAST,race,CORE,14,14);
+                int heavy=q->size>=18;
+                scarImpact(target,heavy);
+                /* Reuse this slot. Allocating a later slot would advance
+                   its first key twice in one presentation. */
+                q->du=q->dv=0; q->type=BLAST; q->frame=CORE;
+                q->age=0; q->life=14; q->size=heavy?16:12;
             } else q->active=0;
         }
     }
