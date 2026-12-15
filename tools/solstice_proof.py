@@ -1,7 +1,7 @@
 """Audit Solstice controller tours against the exact disc and linked SH-2 symbols.
 
 Use an isolated, all-clear pilot for solstice-orbits.json. States are read
-only. The PNG key and state key land on different video fields. The audit
+only. The PNG key and state key can land on different video fields. The audit
 compares memory at the state, and separately checks ink on the actual PNG.
 """
 from pathlib import Path
@@ -129,8 +129,11 @@ def orbits(run, symbols, files):
         check(len(cards)==2 and cards[0][4]*8==0x51020 and
               cards[1][2:4]==(0xa0,0x100) and cards[1][5]==0x1080,label+': missing scaled layer')
         pose=(cards[1][4]*8-0x11000)//POSE
-        check(0<=pose<n and cards[1][8]==cards[1][9] and cards[1][8]>119,
-              label+': wrong orbital command dimensions')
+        # The controller's snapshot is a wall-clock input. Require the
+        # second half of the turn (poses 8..15), with a square covering
+        # at least half the screen width, before the final movie hold.
+        check(8<=pose<n<=16 and cards[1][8]==cards[1][9] and cards[1][8]>=159,
+              label+': orbit did not reach the late close-up')
         # Use unique object inks excluding transparent zero and all sky inks.
         palette=np.frombuffer(rec[34:544],'>u2') & 32767
         sky=np.frombuffer(rec[544:576],'>u2') & 32767
@@ -191,8 +194,8 @@ def field_check(c, site, files):
     commands=list(c.commands())
     veils=[q for q in commands if q[0]==2 and q[2]==0x88 and q[4]*8 in (0x680a0,0x77c40)]
     check(veils and len(commands)<1900,name+': missing weather or command overflow')
-    # State and PNG hotkeys land on different VBlanks. Compare stable
-    # regions after decoding the real line table and grading in 8-bit.
+    # A state and its scanout can straddle a VBlank even in a paired
+    # capture. Decode stable regions with the actual line table and grade.
     base=channels(field_plane(v))*8
     adjust=np.array([((c.reg(a)+256)&511)-256 for a in (0x114,0x116,0x118)])
     check(c.reg(0x110)&0x43==2 and not c.reg(0x112)&2,name+': field tint leaked onto HUD')
@@ -212,7 +215,8 @@ def field_check(c, site, files):
 
 def positions(run,symbols,files,sites,prefix):
     rows=[]
-    sheet=Image.new('RGB',(4*320,((len(sites)+3)//4)*224),'#080919')
+    cols=4 if len(sites)==24 else 3
+    sheet=Image.new('RGB',(cols*320,((len(sites)+cols-1)//cols)*224),'#080919')
     for j,site in enumerate(sites):
         if site<24:
             name=f'p{site//8}-{site%8}'
@@ -222,18 +226,21 @@ def positions(run,symbols,files,sites,prefix):
             name=f'home-{site-33}'
         c=Capture(run/(name+'.mc0'),symbols)
         rows.append(field_check(c,site,files))
-        sheet.paste(Image.fromarray(c.shot[:,:,::-1]),(320*(j%4),224*(j//4)))
+        sheet.paste(Image.fromarray(c.shot[:,:,::-1]),(320*(j%cols),224*(j//cols)))
     sheet.save(OUTPUT/(prefix+'.png'))
     return rows
 
 
 def fields(run,symbols,files):
     rows=positions(run,symbols,files,range(24),'fields')
+    dispatches=Image.new('RGB',(4*320,6*224))
     for i,entry in enumerate(rows):
         fleet,node=divmod(i,8)
         c=Capture(run/f'd{fleet}-{node}.mc0',symbols)
         c.require(screen=6,race=fleet,node=node,dock=node,reveal=0,loaded=i,manual=0)
         entry['briefing']=c.captions()
+        dispatches.paste(Image.fromarray(c.shot[:,:,::-1]),(320*(i%4),224*(i//4)))
+    dispatches.save(OUTPUT/'briefings.png')
     return rows
 
 
@@ -275,10 +282,12 @@ def desk_check(c,idx):
 
 def wings(run,symbols,files):
     rows=positions(run,symbols,files,range(24,33),'wings')
+    charts=Image.new('RGB',(3*320,3*224))
     for i,entry in enumerate(rows):
         prefix=f'r{i//3}-c{i%3}'
         desk=Capture(run/(prefix+'-desk.mc0'),symbols)
         entry['desk']=desk_check(desk,i)
+        charts.paste(Image.fromarray(desk.shot[:,:,::-1]),(320*(i%3),224*(i//3)))
         c=Capture(run/(prefix+'-world.mc0'),symbols)
         entry['world']=world_check(c,entry['biome'],24+i,files)
         log=(run/(prefix+'.jsonl')).read_text(encoding='utf-8-sig').splitlines()
@@ -293,6 +302,7 @@ def wings(run,symbols,files):
             ace=Capture(run/f'r{i//3}-ace.mc0',symbols)
             ace.require(screen=9,race=i//3)
             entry['ace']=ace.captions()
+    charts.save(OUTPUT/'desks.png')
     return rows
 
 
@@ -409,7 +419,76 @@ def menu(run,symbols,files):
     return rows
 
 
-CHECKS={'brief':brief,'fields':fields,'wings':wings,'orbits':orbits,'worlds':worlds,'menu':menu}
+def storm_summary(path,symbols):
+    """Read the SH-2 Match header and its two v4 seal counters."""
+    ram=ram_words(path)
+    game=region(ram,symbols['game'],3232)
+    wave,fighting,mission,locale,_,_,result,tick=struct.unpack_from('>7iI',game,32)
+    # Stormfront uses one-based counters so a 0-0 game can share a journal
+    # with ordinary skirmish. Offsets follow the same ABI as formation_proof.
+    score=[n-1 for n in struct.unpack_from('>2i',game,3224)]
+    def value(key):
+        return int.from_bytes(region(ram,symbols[key],4),'big',signed=True)
+    check(mission==-1 and value('skirmish')==2 and all(0<=n<=3 for n in score),
+          path.stem+': not a relay battle')
+    cores=struct.unpack_from('>2i',game,24)
+    check(value('fieldSite')==33+locale==value('visibleSite'),path.stem+': stale field')
+    return dict(label=path.stem,wave=wave,fighting=fighting,override=result,cores=cores,tick=tick,
+                score=score,screen=value('screen'),theater=locale)
+
+
+def win(run,symbols,files):
+    rows=[storm_summary(run/(label+'.mc0'),symbols)
+          for label in ('deployment','contact','second-muster','won')]
+    for row,expected in zip(rows,[(8,1,0,0),(8,1,1,1),(8,3,0,2),(12,3,0,3)]):
+        check((row['screen'],row['wave'],row['fighting'],row['score'][0])==expected,
+              row['label']+': unexpected progress '+str(row))
+        check(row['score'][1]==0 and row['theater']==2,row['label']+': wrong opponent score or site')
+    # outcome() awards the third lock directly. Match.result is the
+    # scripted campaign override and must stay clear in a relay victory.
+    check(all(min(r['cores'])>0 and not r['override'] for r in rows),
+          'expected a relay victory with both cores intact')
+    return rows
+
+
+def restored(run,symbols,files,combat):
+    shots=('restore','second','third','fourth')
+    rows=[]
+    for label in shots:
+        state=run/(label+'.mc0')
+        row=storm_summary(state,symbols)
+        c=Capture(state,symbols)
+        c.require(screen=8,race=0,skirmish=2,loaded=33,currentArt=1)
+        c.resident(files['FIELDS.BIN'][33*RECORD:34*RECORD])
+        check(row['theater']==0 and row['override']==0,
+              label+': wrong checkpoint or battle')
+        row['captions']=c.captions()
+        rows.append(row)
+    if combat:
+        check(rows[0]['wave']==1 and rows[0]['fighting'] and rows[-1]['tick']>rows[0]['tick']>0,
+              'mid-wave checkpoint did not continue')
+        check(all(a['tick']<=b['tick'] and a['wave']<=b['wave'] for a,b in zip(rows,rows[1:])),
+              'restored battle went backwards')
+        # The resumed wave settles before the fourth picture on this route.
+        check(rows[-1]['wave']==2 and not rows[-1]['fighting'] and rows[-1]['score']==[0,1],
+              'restored lock or income phase lost at the next muster')
+    else:
+        check(all(r['wave']==1 and not r['fighting'] and r['tick']==0 and r['score']==[0,0]
+                  for r in rows),
+              'corrupt checkpoint failed to fall back to deployment')
+    return rows
+
+
+def mid(run,symbols,files):
+    return restored(run,symbols,files,True)
+
+
+def corrupt(run,symbols,files):
+    return restored(run,symbols,files,False)
+
+
+CHECKS={'brief':brief,'fields':fields,'wings':wings,'orbits':orbits,'worlds':worlds,'menu':menu,
+        'win':win,'mid':mid,'corrupt':corrupt}
 
 
 def main():

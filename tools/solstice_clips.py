@@ -22,7 +22,7 @@ def cuts(group):
     if group=='orbits':
         for i in range(24):
             label='%d-%d'%divmod(i,8)
-            yield 'course-'+label,'route-'+label,'orbit-'+label,0,7
+            yield 'course-'+label,'route-'+label,'orbit-'+label,0,10
     if group=='storm':
         for name in ('mesa','vault','fen'):
             yield 'crossing-'+name,name+'-home',name+'-enemy',35,5
@@ -73,6 +73,9 @@ def clip_group(group,run,source):
                     for old in list(history)[:-1]:
                         proc.stdin.write(old.tobytes())
                     history.clear()
+                if group=='orbits' and stop is not None:
+                    check(np.array_equal(pic[190:217,10:190],b[190:217,10:190]),
+                          name+': approach cut through a return to the chart')
                 views.add(crc32(pic[36:151].tobytes()))
                 proc.stdin.write(pic.tobytes())
                 if stop is None and code==cb and np.array_equal(pic,b):

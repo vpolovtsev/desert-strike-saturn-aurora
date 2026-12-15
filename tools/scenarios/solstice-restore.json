@@ -1,0 +1,8 @@
+[
+  {"wait_ms":18100,"key":"START"},
+  {"wait_ms":1550,"key":"C"},
+  {"wait_ms":3000,"capture":"restore","state":"restore","paired":true},
+  {"wait_ms":700,"capture":"second","state":"second","paired":true},
+  {"wait_ms":700,"capture":"third","state":"third","paired":true},
+  {"wait_ms":950,"capture":"fourth","state":"fourth","paired":true}
+]
