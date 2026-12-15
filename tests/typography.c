@@ -9,6 +9,7 @@
 static Uint16 pixels[512 * 256];
 #define VDP2_VRAM_B0 pixels
 #include "../typography.c"
+#include "../campaign.c"
 
 static int failures;
 
@@ -48,7 +49,45 @@ static int allPaper(int x,int y,int w,int h) {
     for(int j=y;j<y+h;j++) for(int i=x;i<x+w;i++) if(pixels[j*512+i]!=uiPaper(i,j))return 0;
     return 1;
 }
+/* Use the SH-2 renderer's actual glyph widths. A line that fits on
+   the chart can still truncate when set in the briefing capitals. */
+static void fit(int w, int face, const char *text) {
+    uiTypeReset();
+    uiText(0,0,w,face,UI_LEFT,text);
+    Field *b=boxAt(0,0);
+    if (!b || !b->used || b->dots || b->count!=(short)strlen(text)) {
+        fprintf(stderr,"FAIL: truncated at %dpx (face %d): %s\n",w,face,text);
+        failures++;
+    }
+}
+static void campaignCopy(void) {
+    for (int p=0;p<PORTS;p++) {
+        fit(194,UI_BODY,objective[p]);
+        fit(238,UI_TITLE,objective[p]);
+        fit(238,UI_VALUE,objective[p]);
+        if (p!=5 && p!=6) fit(188,UI_HINT,objective[p]);
+        fit(202,UI_BODY,reward[p]);
+        fit(238,UI_VALUE,reward[p]);
+    }
+    for (int r=0;r<3;r++) {
+        fit(165,UI_TITLE,campaignName[r]);
+        fit(136,UI_BODY,fleetName[r]);
+        fit(191,UI_TITLE,fleetName[r]);
+        fit(100,UI_LABEL,captain[r]);
+        fit(238,UI_HINT,terrainNote[r]);
+        for (int p=0;p<PORTS;p++) {
+            const Transmission *msg=&dispatches[r][p];
+            fit(164,UI_TITLE,msg->call);
+            fit(202,UI_BODY,msg->call);
+            fit(238,UI_BODY,msg->dispatch);
+            fit(238,UI_HINT,msg->reply);
+            fit(238,UI_BODY,msg->debrief);
+        }
+    }
+    uiTypeReset();
+}
 int main(void) {
+    campaignCopy();
     centered("uppercase centered",UI_BODY,"FLIGHT",20,20,100,17);
     centered("descenders centered",UI_BODY,"gyp",20,45,50,15);
     centered("punctuation and numerals centered",UI_TITLE,"ALERT 12!",20,70,160,15);

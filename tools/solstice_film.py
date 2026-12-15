@@ -17,7 +17,8 @@ import numpy as np
 
 from phase_proof import FLEETS, wall_model
 from solstice_mattes import ffmpeg
-from solstice_proof import Capture, OUTPUT, ROOT, coff_symbols, check
+from solstice_proof import Capture, OUTPUT, ROOT, coff_symbols, check, verify_program
+from solstice_layout import _files
 
 SHOTS = (('fleet',1),('chart',2),('orbit',14),('launch',7),('pass',7),
          ('bridge',3),('phase',4),('touch',5),('dispatch',6),('docked',2),
@@ -193,8 +194,11 @@ def main():
     args=parser.parse_args()
     meta=json.loads(args.report.read_text(encoding='utf-8-sig'))
     run=Path(meta['run'])
+    cue=Path(meta['cue'])
+    symbols=coff_symbols(cue.with_suffix('.coff'))
+    verify_program(run,symbols,_files(cue.with_suffix('.iso').read_bytes())['0.BIN'])
     video=transcode(run)
-    proof=validate(run,coff_symbols(Path(meta['cue']).with_suffix('.coff')),args.dll,video)
+    proof=validate(run,symbols,args.dll,video)
     proof['cue']=meta['cue']
     (OUTPUT/'film-proof.json').write_text(json.dumps(proof,indent=2)+'\n')
     if args.clips:

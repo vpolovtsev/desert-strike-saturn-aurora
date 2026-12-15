@@ -15,7 +15,7 @@ import numpy as np
 
 from atlas_proof import run_dir
 from formation_proof import chassis_colors, read_commands, texture
-from planetfall_optics import channels, section, field_plane
+from planetfall_optics import channels, section, field_plane, ground_layers
 from terrain_proof import native, rgb555
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,11 +103,7 @@ def inspect(run, label, rows, words):
     yy, xx = np.mgrid[:224, :320]
     ground = field_plane(v2)
     hud = vr[131072:262144].reshape(256, 512)[:224, :320]
-    bg = channels(ground) * 8
-    if reg(0x110) & 2:
-        start = 0x11a if reg(0x112) & 2 else 0x114
-        grade = np.array([((reg(a) + 256) & 511) - 256 for a in (start, start+2, start+4)])
-        bg = np.clip(bg + grade, 0, 255)
+    bg, displayed = ground_layers(v2)
     fb = np.frombuffer(v1['&FB[0][0]'], '<u2').reshape(2, 256, 512)[:, :224, :320]
     image = cv2.imread(str(run / (label + '.png')))
     require(image is not None, label + ': missing snapshot')
@@ -193,10 +189,10 @@ def inspect(run, label, rows, words):
     samples = {}
     for i, top in enumerate(INK_WEIGHT, 1):
         pred = ((ink * top + bg * (32-top)) // 32) // 8
-        dark = np.max(bg // 8 - pred, axis=2) >= 2
+        dark = np.max(displayed // 8 - pred, axis=2) >= 2
         close = np.all(np.abs(seen - pred) <= 1, axis=2)
         hit = eligible & (f == CODES[i]) & dark & close
-        hit &= np.max(np.abs(seen - bg//8), axis=2) >= 2
+        hit &= np.max(np.abs(seen - displayed//8), axis=2) >= 2
         samples[str(i)] = int(np.sum(eligible & (f==CODES[i]) & dark & shade_masks[i]))
         for kind in kinds:
             visible[kind] += int(np.sum(hit & by_kind[kind][i-1]))

@@ -12,7 +12,7 @@ char *const fleetName[] = {"Tern survey tender", "Votive prism ark", "Canticle s
 char *const captain[] = {"Pilot Sen", "Cantor Eshe", "The First Voice"};
 char *const objective[] = {"Break the outer sentry", "Break the inner battery", "Destroy the command core",
                            "Hold your core for 3 waves", "Breach the battery by wave 5",
-                           "Secure two uplinks or break the core", "Land 3 siege hits within 5 waves",
+                           "Claim 2 uplinks or break the core", "Land 3 siege hits within 5 waves",
                            "Break the pulse flagship core"};
 char *const reward[] = {"License / second chassis", "License / third chassis", "Act II / support chassis",
                         "Kits / first and second chassis", "Kit / third chassis",

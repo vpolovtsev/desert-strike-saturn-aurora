@@ -13,7 +13,7 @@ import struct
 import cv2
 import numpy as np
 from PIL import Image
-from flight_probe import region
+from flight_probe import ram_words, region
 from formation_proof import verify_installed
 from planetfall_gate import coff_symbols
 from planetfall_optics import section, channels, field_plane
@@ -31,6 +31,19 @@ def check(condition, message):
 
 def big(data):
     return np.frombuffer(data,'<u2').byteswap().tobytes()
+
+
+def verify_program(run,symbols,program):
+    # A matching path alone is insufficient after the disc is rebuilt.
+    # Compare the immutable SH-2 text, including pool literals, before
+    # using addresses from the COFF or images from the capture folder.
+    first=next(iter(sorted(run.glob('*.mc0'))),None)
+    check(first is not None,f'{run}: no state for program identification')
+    start=symbols['Start']
+    size=symbols['etext']-start
+    check(0<size<=len(program),f'{run}: invalid linked program extent')
+    check(region(ram_words(first),start,size)==program[:size],
+          f'{run}: recorded program differs from disc, repeat the tour with its matching CUE')
 
 
 class Capture:
@@ -409,6 +422,7 @@ def main():
     run=Path(meta['run'])
     symbols=coff_symbols(cue.with_suffix('.coff'))
     files=_files(cue.with_suffix('.iso').read_bytes())
+    verify_program(run,symbols,files['0.BIN'])
     OUTPUT.mkdir(exist_ok=True,parents=True)
     rows=CHECKS[args.mode](run,symbols,files)
     proof=dict(run=str(run),cue=str(cue),results=rows)
