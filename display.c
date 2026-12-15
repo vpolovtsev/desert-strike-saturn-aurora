@@ -150,7 +150,7 @@ static int currentArt = -1;
 static int fieldSite, visibleSite=-1;
 static Point submittedScroll, displayedScroll;
 #include "solstice_surface.inc"
-static int revealArt, revealHud;
+static int revealArt, revealHud, emerge;
 static int menuAlphaWanted, menuAlphaApplied, fieldGlassEnabled;
 void menuAlpha(int active) { menuAlphaWanted=active; }
 static void applyMenuAlpha(int active) {
@@ -226,6 +226,9 @@ static void holdPicture(void) {
         slSynch();
         return;
     }
+    /* A skipped bridge can still have a light pulse. Resolve it on
+       VBlank before the RGB copy starts, so there is no colour seam. */
+    if (currentArt>=ART_BRIDGE) slColOffsetOff(NBG1ON);
     slPriorityNbg0(2);   /* fill below the retiring VDP1 actors */
     slSynch();
     for (int y=0;y<224;y++) {
@@ -319,8 +322,17 @@ void art(int id) {
 
     if (boot) { slTVOff(); slSynch(); revealArt=1; }
     else holdPicture();
+    emerge=0;
     installArt(id,land);
 
+    if (lensCovered()) {
+        /* The optical dive finishes in black. Match that value until
+           the first VDP1 list, camera and text all reach scanout. */
+        emerge=9;
+        slColOffsetBUse(NBG0ON|NBG1ON|SPRON);
+        slColOffsetB(-255,-255,-255);
+        slColOffsetOn(NBG0ON|NBG1ON|SPRON);
+    }
     if (!boot) {
         if (land) slSynch();  /* let the camera and line table latch under the cover */
         slPriorityNbg0(0);  /* atomically uncover the complete incoming A0 */
@@ -356,6 +368,19 @@ void backdropMotion(unsigned frame) {
     if (!lensActive()) atmosphere(currentArt,frame,camera);
 }
 void present(void) {
+    if (emerge) {
+        int t=--emerge;
+        if (t) {
+            int lift=t==8?-255:-4*t*t;
+            slColOffsetBUse(NBG0ON|NBG1ON|SPRON);
+            slColOffsetB(lift,lift,lift);
+        } else {
+            slColOffsetOff(NBG0ON|NBG1ON|SPRON);
+            /* Wind or shipboard lighting has continued in A throughout. */
+            slColOffsetAUse(NBG1ON);
+            if (fieldGlassEnabled || currentArt>=ART_BRIDGE) slColOffsetOn(NBG1ON);
+        }
+    }
     if (menuAlphaApplied!=menuAlphaWanted) applyMenuAlpha(menuAlphaWanted);
     if (revealHud) {
         slBitMapNbg0(COL_TYPE_32768, BM_512x256, (void *)VDP2_VRAM_B0);

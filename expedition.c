@@ -109,8 +109,9 @@ static void catalog(unsigned frame) {
     const Dispatch *op=&orders[fleet][chapter]; int rank=expeditionRank(fleet);
     registryPlate(0,28);
     cockpitSeal(10,5);
-    text(35,9,139,UI_TITLE,"Prism Front");
-    uiText(176,10,133,UI_LABEL,UI_RIGHT,locales[(fleet+chapter)%3]);
+    text(35,9,102,UI_TITLE,"Prism Front");
+    text(152,10,55,UI_HINT,"Blocked");
+    uiText(211,10,98,UI_LABEL,UI_RIGHT,locales[(fleet+chapter)%3]);
     routeChart(fleet,chapter,frame);
     registryPlate(108,116);
     for (int i=0;i<3;i++) {

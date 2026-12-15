@@ -215,13 +215,57 @@ def positions(run,symbols,files,sites,prefix):
 
 
 def fields(run,symbols,files):
-    return positions(run,symbols,files,range(24),'fields')
+    rows=positions(run,symbols,files,range(24),'fields')
+    for i,entry in enumerate(rows):
+        fleet,node=divmod(i,8)
+        c=Capture(run/f'd{fleet}-{node}.mc0',symbols)
+        c.require(screen=6,race=fleet,node=node,dock=node,reveal=0,loaded=i,manual=0)
+        entry['briefing']=c.captions()
+    return rows
+
+
+def desk_check(c,idx):
+    race,chapter=divmod(idx,3)
+    c.require(screen=13,race=race,mode=0,chapter=chapter,chartKey=idx)
+    bank=region(c.ram,c.symbols['sortieMaps'],12512)
+    palette=np.frombuffer(bank,'>u2',count=48).reshape(3,16)[(race+chapter)%3]
+    book=np.frombuffer(bank,'u1',count=2048,offset=96)
+    patterns=np.stack((book>>4,book&15),axis=-1).reshape(256,4,4)
+    image=np.frombuffer(bank,'u1',count=1152,offset=2144+idx*1152)
+    ref=palette[patterns[image].reshape(16,72,4,4).transpose(0,2,1,3).reshape(64,288)]
+    y,x=np.mgrid[:64,:288]
+    ref[(x%36==0)|(y%16==0)]+=2+(2<<5)+(2<<10)
+    blocked=np.zeros_like(ref,bool)
+    u,v=x*15//4,y*80//64
+    for a,b,low,high,split in struct.iter_unpack('>hhBBBx',region(c.ram,c.symbols['tacGates']+idx*16,16)):
+        inside=(v>=low)&(v<=high)
+        blocked|=(u>=a)&(u<=b)&(inside if split else ~inside)
+    danger=0x8000+28+(9<<5)+(4<<10)
+    dark=0x8000+5+(2<<5)+(6<<10)
+    ref[blocked]=np.where(((x+y)&3)[blocked],dark,danger)
+    ink=np.frombuffer(big(c.v2['VRAM'][0x40000:0x80000]),'>u2').reshape(256,512)
+    plate=ink[36:100,16:304]
+    # Moving arrows and numbers cover part of the map. The hard gates
+    # remain unobstructed, including on out-and-back flight paths.
+    stable=plate==ref
+    check(stable.sum()>14600,c.label+': missing relief')
+    check(stable[blocked].mean()>.97,c.label+': obstacle pattern misplaced')
+    check(np.count_nonzero(ink[9:18,136:148]==danger)==27,c.label+': missing obstruction key')
+    # The desk uses a 30:2 glass blend over a moving ship. A 5-bit
+    # channel can move by two steps between the RAM image and scanout.
+    pic=channels(rgb555(c.shot)[36:100,16:304])
+    seen=np.all(abs(pic-channels(ref))<=2,axis=2)&stable
+    check(seen.sum()>.99*stable.sum(),c.label+': relief lost on screen')
+    return dict(ink=int(stable.sum()),gates=int(blocked.sum()),visible=int(seen.sum()),
+                captions=c.captions())
 
 
 def wings(run,symbols,files):
     rows=positions(run,symbols,files,range(24,33),'wings')
     for i,entry in enumerate(rows):
         prefix=f'r{i//3}-c{i%3}'
+        desk=Capture(run/(prefix+'-desk.mc0'),symbols)
+        entry['desk']=desk_check(desk,i)
         c=Capture(run/(prefix+'-world.mc0'),symbols)
         entry['world']=world_check(c,entry['biome'],24+i,files)
         log=(run/(prefix+'.jsonl')).read_text(encoding='utf-8-sig').splitlines()
@@ -229,8 +273,13 @@ def wings(run,symbols,files):
         check(end['result']==1 and (end['race'],end['chapter'])==divmod(i,3),prefix+': missing extraction')
         entry['result']=end['result']
         entry['elapsed_ticks']=end['tick']
-        if (run/(prefix+'-debrief.mc0')).exists():
-            entry['debrief']=Capture(run/(prefix+'-debrief.mc0'),symbols).captions()
+        post=Capture(run/(prefix+'-debrief.mc0'),symbols)
+        post.require(screen=13,mode=3,chapter=i%3)
+        entry['debrief']=post.captions()
+        if i%3==2:
+            ace=Capture(run/f'r{i//3}-ace.mc0',symbols)
+            ace.require(screen=9,race=i//3)
+            entry['ace']=ace.captions()
     return rows
 
 
@@ -285,6 +334,8 @@ def brief(run,symbols,files):
         c=Capture(run/(name+'.mc0'),symbols)
         c.require(screen=screen,race=0,node=0)
         row=dict(name=name,screen=screen,captions=c.captions(),tick=c.integer('travel'))
+        if screen==13:
+            row['desk']=desk_check(c,int(name=='denied'))
         if screen in (1,2,13):
             c.require(active=0,pending=-1)
             check(c.reg(0x110)&0x43==0 and c.reg(0x88)==c.reg(0x8c)==1 and

@@ -779,7 +779,7 @@ static void registry(void) {
                         "Left/Right Fleet    Up/Down Mode    X Guide");
     cockpitKey(70,201,78,17,prismChoice?"Start Sorties":skirmish?"Start Deploy":"Start Chart");
     cockpitKey(151,201,79,17,prismChoice?"B Title":"Y Prism Front");
-    cockpitKey(233,201,77,17,"Z Theatre");
+    cockpitKey(233,201,77,17,"Z Cinema");
 }
 static void navigation(void) {
     static const char *const chartTitle[3]={"SURVEY CHART","CROWN ATLAS","SONG MAP"};
@@ -793,15 +793,11 @@ static void navigation(void) {
         portMeter(246,16,logbook.cleared[race],node);
     }
     if (flying) {
-        static const char *const drive[3][3]={
-            {"Coils primed","Induction transit","Beacon acquired"},
-            {"Gate attuned","Prism transit","Beacon resolved"},
-            {"Throat opens","Veinfold transit","Signal received"}};
-        int beat=travel<24?0:travel<84?1:2;
+        static const char *const drive[3]={"Induction transit","Prism transit","Veinfold transit"};
         filmMatte(travel,FLIGHT_FRAMES);
         left(12,6,191,UI_TITLE,dispatches[race][node].call);
         right(205,7,103,UI_LABEL,"IN TRANSIT");
-        left(12,191,192,UI_LABEL,drive[race][beat]);
+        left(12,191,192,UI_LABEL,drive[race]);
         right(217,191,91,UI_HINT,"Start Skip");
         left(12,206,296,UI_BODY,locales[theaterFor(race,node)]);
         return;
@@ -1055,7 +1051,10 @@ static void bridgeDeck(void) {
     int lift=travel<32?travel:32;
     int shrink=travel<94?0:travel-94;
     if (shrink<24) lensCabin((38+lift*2)*(24-shrink)/24,travel*15/118);
-    int light=bound(travel-114,0,34);
+    /* The jump peaks just before the cut. Settle to the exact stored
+       deck colours before the next shot captures the previous picture. */
+    int light=bound((travel-114)*2,0,34);
+    if (travel>BRIDGE_FRAMES-16) light=bound((BRIDGE_FRAMES-2-travel)*3,0,34);
     slColOffsetAUse(NBG1ON);
     slColOffsetA(race==1?light*3:light,race==1?light*2:light*3,race==2?light*2:light*4);
     slColOffsetOn(NBG1ON);

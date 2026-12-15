@@ -1,7 +1,8 @@
 """Plot nine engraved survey reliefs from the exact packed expedition plate.
 
-At run time NBG0 supplies the moving course marker, tactical objectives and
-impassable gates. A 2-bit hypsometric ramp is sufficient under that overlay.
+Each 4 x 4 patch of relief is a one-byte index in a shared 2 KiB dictionary.
+With a 16-tone ramp per theater this gives the entire 288 x 64 strip native
+detail. NBG0 adds the moving route with the tactical team's own gate data.
 """
 from pathlib import Path
 import cv2
@@ -12,7 +13,17 @@ from solstice_terrain import RECORD, rgb24
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'build/qa/solstice/terrain'
-W,H=144,32
+W,H=288,64
+RAMPS=np.array((
+    ((3,2,6),(7,3,7),(12,5,6),(18,9,6),(24,15,9)),
+    ((1,2,5),(3,4,9),(5,8,13),(8,12,18),(15,19,21)),
+    ((1,2,5),(1,4,7),(2,8,10),(4,12,12),(9,18,15))),dtype='f')
+
+
+def ramps():
+    stops=(0,4,8,12,15)
+    return np.rint([[np.interp(range(16),stops,row) for row in base.T]
+                    for base in RAMPS]).astype('u1').transpose(0,2,1)
 
 
 def survey(plate):
@@ -36,32 +47,64 @@ def survey(plate):
         l-=37*wet[(y>>2)&63,((x+(y>>1))>>3)&127]
     tone=cv2.resize(l,(W,H),interpolation=cv2.INTER_AREA)
     contour=cv2.resize(z,(W,H),interpolation=cv2.INTER_AREA)
-    sun=contour+.8*np.gradient(contour,axis=1)+.6*np.gradient(contour,axis=0)
-    weight=7 if plate[5]==0 else 5 if plate[5]==1 else 2
-    level=cv2.GaussianBlur(tone,(5,3),.78)+weight*sun
-    if plate[5]==1:
-        # Deliberate glass inlay seams.
-        y,x=np.mgrid[:H,:W]
-        level-=((x+2*y)%13==0)*16
-    index=np.digitize(level,np.percentile(level,(16,54,88))).astype('u1')
-    return np.packbits(np.stack((index>>1,index&1),axis=2)).tobytes()
+    # Relief lighting, shelf edges and the original colour field all
+    # contribute to the composite. Avoid treating a dark pool as a ridge.
+    gy,gx=np.gradient(cv2.GaussianBlur(contour,(5,5),.95))
+    ground=cv2.GaussianBlur(tone,(3,3),.61)
+    biome=plate[5]
+    sun=.7*contour+2.5*gx+3.1*gy
+    level=ground+(6,4,2)[biome]*sun
+    if biome==1:
+        yy,xx=np.mgrid[:H,:W]
+        level-=((xx+2*yy)%24==0)*17
+        level+=((xx+2*yy)%24==1)*10
+    lo,hi=np.percentile(level,(2,98))
+    level=np.clip(2+11*(level-lo)/(hi-lo),0,15)
+    if biome==0:
+        # Sun-facing terraces in the canyon.
+        profile=cv2.GaussianBlur(contour,(5,5),1)
+        level+=((profile%3)<.45)*(abs(gx)+abs(gy)>.2)*2
+    return level.clip(0,15)
+
+
+def encode(planes):
+    # Compress the nine maps together. Sharing motifs leaves more of the
+    # Saturn's small linked image for model and font data.
+    samples=planes.reshape(9,H//4,4,W//4,4).transpose(0,1,3,2,4).reshape(-1,16).astype('f')
+    cv2.setNumThreads(1)
+    cv2.setRNGSeed(1653)
+    _,labels,dictionary=cv2.kmeans(samples,256,None,(cv2.TERM_CRITERIA_MAX_ITER,32,0),
+                                  1,cv2.KMEANS_PP_CENTERS)
+    codes=labels.ravel().astype('u1')
+    d=dictionary.round().astype('u1')
+    return ((d[:,::2]<<4)|d[:,1::2]).tobytes()+codes.tobytes()
+
+
+def decode(data):
+    raw=np.frombuffer(data,'u1')
+    cells=raw[:2048]
+    values=np.column_stack((cells>>4,cells&15)).reshape(256,4,4)
+    return values[raw[2048:]].reshape(9,H//4,W//4,4,4).transpose(0,1,3,2,4).reshape(9,H,W)
 
 
 def main():
     bank=(ROOT/'assets/solstice-fields.bin').read_bytes()
-    data=b''.join(survey(bank[i*RECORD:(i+1)*RECORD]) for i in range(24,33))
-    assert len(data)==10368
-    (ROOT/'assets/solstice-routes.bin').write_bytes(data)
-    tone=np.unpackbits(np.frombuffer(data,'u1')).reshape(9,H,W,2)
-    ix=tone[:,:,:,0]*2+tone[:,:,:,1]
+    planes=np.stack([survey(bank[i*RECORD:(i+1)*RECORD]) for i in range(24,33)])
+    data=encode(planes)
+    assert len(data)==12416
+    ix=decode(data)
+    error=np.sqrt(np.mean(np.square(planes-ix),axis=(1,2)))
+    print('Shading RMS error, out of 15',error.round(2))
+    if error.max()>1.75:
+        raise ValueError('lost too much relief')
+    r,g,b=ramps().astype('u2').transpose(2,0,1)
+    inks=(32768|r|(g<<5)|(b<<10)).astype('>u2')
+    (ROOT/'assets/solstice-routes.bin').write_bytes(inks.tobytes()+data)
     sheets=np.zeros((9*(H+2),W,3),'u1')
-    ramp=np.array([[(42,23,36),(86,41,43),(135,65,46),(202,114,58)],
-                   [(12,17,44),(27,39,75),(45,72,107),(103,132,165)],
-                   [(10,26,45),(15,50,63),(28,86,93),(61,125,108)]],dtype='u1')
     for i in range(9):
-        sheets[i*(H+2):i*(H+2)+H]=ramp[(i//3+i%3)%3][ix[i]]
+        sheets[i*(H+2):i*(H+2)+H]=8*ramps()[(i//3+i%3)%3][ix[i]]
     OUT.mkdir(parents=True,exist_ok=True)
-    Image.fromarray(sheets).resize((3*W,3*9*(H+2)),Image.Resampling.NEAREST).save(OUT/'routes.png')
+    Image.fromarray(sheets).save(OUT/'routes.png')
 
 
 if __name__=='__main__':

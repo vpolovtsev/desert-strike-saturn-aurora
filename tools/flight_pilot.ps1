@@ -6,7 +6,7 @@ function Invoke-Flight([string]$id) {
         # per shot. Read scene and animation tick from this disc's own COFF.
         $prefix=$Matches[1]
         $shots=@(
-            @(14,106,'orbit'),@(7,8,'launch'),@(7,107,'pass'),
+            @(14,98,'orbit'),@(7,8,'launch'),@(7,107,'pass'),
             @(3,14,'bridge'),@(4,14,'phase'),@(5,57,'touch'),@(6,0,'dispatch')
         )
         $index=0
@@ -19,8 +19,8 @@ function Invoke-Flight([string]$id) {
             $expect=$shots[$index]
             if ([int]$scene -eq [int]$expect[0] -and [int]$tick -ge [int]$expect[1]) {
                 $label=$prefix+'-'+$expect[2]
-                Copy-Item -LiteralPath $state -Destination (Join-Path $run ($label+'.mc0'))
-                if ([int]$scene -eq 6) { Wait-Emulation 850 }
+                if ([int]$scene -eq 6) { Wait-Emulation 850; Save-State $label }
+                else { Copy-Item -LiteralPath $state -Destination (Join-Path $run ($label+'.mc0')) }
                 Save-Frame $label
                 $index++
                 if ($index -eq $shots.Count) { return }

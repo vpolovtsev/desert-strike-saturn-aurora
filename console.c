@@ -525,23 +525,32 @@ extern const Uint8 sortieMaps[];
 static Point deskCoordinate(Point p) {
     return (Point){16+p.u*288/TAC_LENGTH,36+p.v*64/WIDTH};
 }
-static void plotSpan(Point a,Point b,int ink,int under) {
+/* Count distance continuously through bends. The head of each pulse
+   points along its leg, including a course that reverses direction. */
+static int plotSpan(Point a,Point b,int ink,int phase) {
     int dx=b.u-a.u,dy=b.v-a.v;
     int n=dx<0?-dx:dx,h=dy<0?-dy:dy;
     if (h>n) n=h;
-    if (!n) return;
+    if (!n) return phase;
     int u=(a.u<<8)+128,v=(a.v<<8)+128;
     dx=dx*256/n; dy=dy*256/n;
     for (int i=0;i<=n;i++,u+=dx,v+=dy) {
         int x=u>>8,y=v>>8;
-        if (under) {
-            pixel(x,y-1,RGB(1,1,3));
-            pixel(x,y,RGB(1,1,3));
-            pixel(x,y+1,RGB(1,1,3));
-        } else if (i%5!=3) pixel(x,y,ink);
+        int c=(phase-i)&31;
+        /* A repeating arrowhead on a hairline. Each pass repaints the
+           dark outline to erase the last tip. */
+        int edge=RGB(1,1,3);
+        int arrow=h*2<n && i>2 && i<n-2;
+        for (int j=1;j<=2;j++) {
+            int stroke=c==j && arrow?RGB(31,31,29):edge;
+            pixel(x,y-j,stroke);
+            pixel(x,y+j,stroke);
+        }
+        pixel(x,y,c==0?RGB(31,31,29):arrow && c<=2?edge:ink);
     }
+    return (phase-n)&31;
 }
-static void plotLeg(const TacGate *g,Point from,Point to,int ink,int under) {
+static void plotLeg(const TacGate *g,Point from,Point to,int ink,int phase) {
     int east=to.u>from.u;
     Point start=deskCoordinate(from);
     for (int i=0;i<2;i++) {
@@ -551,11 +560,11 @@ static void plotLeg(const TacGate *g,Point from,Point to,int ink,int under) {
         if (q->split) center=to.v<center?q->lo/2:(q->hi+WIDTH)/2;
         Point a=deskCoordinate((Point){east?q->u0-9:q->u1+9,center});
         Point b=deskCoordinate((Point){east?q->u1+9:q->u0-9,center});
-        plotSpan(start,a,ink,under);
-        plotSpan(a,b,ink,under);
+        phase=plotSpan(start,a,ink,phase);
+        phase=plotSpan(a,b,ink,phase);
         start=b;
     }
-    plotSpan(start,deskCoordinate(to),ink,under);
+    plotSpan(start,deskCoordinate(to),ink,phase);
 }
 static void plotPin(Point p,int order,int light,int west) {
     static const unsigned char figure[][5]={
@@ -577,11 +586,6 @@ static void plotPin(Point p,int order,int light,int west) {
     }
 }
 void routeChart(int race, int chapter, unsigned frame) {
-    static const Uint16 ramp[3][4]={
-        {RGB(5,3,5),RGB(10,5,5),RGB(15,8,6),RGB(21,12,7)},
-        {RGB(2,2,6),RGB(4,5,10),RGB(6,9,14),RGB(12,15,19)},
-        {RGB(1,3,6),RGB(2,6,8),RGB(3,10,12),RGB(7,14,13)}
-    };
     static const Uint16 leg[3]={RGB(10,30,25),RGB(31,22,7),RGB(27,30,26)};
     static int pulse;
     if ((unsigned)race>=3 || (unsigned)chapter>=3) return;
@@ -592,19 +596,23 @@ void routeChart(int race, int chapter, unsigned frame) {
     if (chartKey!=key) {
         chartKey=key; pulse=-1;
         const TacGate *g=tacGates[race][chapter];
-        const Uint16 *tone=ramp[(race+chapter)%3];
-        const Uint8 *image=sortieMaps+key*1152;
+        const Uint16 *tone=(const Uint16 *)sortieMaps+(race+chapter)%3*16;
+        const Uint8 *motifs=sortieMaps+96;
+        const Uint8 *image=motifs+2048+key*1152;
+        for (int y=9;y<18;y++) for (int x=136;x<148;x++)
+            pixel(x,y,((x+y)&3)?RGB(5,2,6):RGB(28,9,4));
         solid(12,32,296,72,RGB(1,2,4));
         for (int y=0;y<64;y++) {
             int v=y*WIDTH/64;
             volatile Uint16 *out=hud+(36+y)*512+16;
             for (int x=0;x<288;x++) {
                 int u=x*15>>2;
-                int val=(image[(y>>1)*36+(x>>3)]>>(6-(x&6)))&3;
-                int col=tone[val];
+                int block=image[(y>>2)*72+(x>>2)];
+                int pair=motifs[block*8+2*(y&3)+((x>>1)&1)];
+                int col=tone[(x&1)?pair&15:pair>>4];
                 if (x%36==0 || y%16==0) col+=RGB(2,2,2)&32767;
                 if (gateBlocked(g,u,v) || gateBlocked(g+1,u,v))
-                    col= ((x+y)&3)?RGB(5,2,6):RGB(24,8,4);
+                    col=((x+y)&3)?RGB(5,2,6):RGB(28,9,4);
                 out[x]=col;
             }
         }
@@ -618,12 +626,17 @@ void routeChart(int race, int chapter, unsigned frame) {
             for (int x=16;x<=304;x+=36)
                 span(y,x-1,x+1,palettes[theme].trim);
         }
-        for (int under=1;under>=0;under--) for (int j=2;j>=0;j--)
-            plotLeg(g,j?dest[j-1]:home,dest[j],leg[j],under);
     }
+    int tick=(frame>>2)&31;
     int active=(frame>>5)&3;
-    if (pulse==active) return;
-    pulse=active;
+    if (pulse==tick) return;
+    pulse=tick;
+    /* Make the active leg visible where a return path retraces the
+       outbound one. Finish with the pins so the route never hides them. */
+    for (int i=2;i>=0;i--) {
+        int j=(i+active)%3;
+        plotLeg(tacGates[race][chapter],j?dest[j-1]:home,dest[j],leg[j],tick);
+    }
     for (int j=0;j<=3;j++) plotPin(j?dest[j-1]:home,j,j==active,west);
 }
 

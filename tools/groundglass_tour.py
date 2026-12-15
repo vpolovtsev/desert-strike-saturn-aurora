@@ -47,7 +47,9 @@ def scenario(expeditions=False):
                 key('RIGHT',750)
             key('A',900)
             steps.append({'fly':'arrival'})
-            key('A',180)  # fresh press in BRIEF dismisses reveal and deploys
+            brief = f'd{fleet}-{port}'
+            steps.append({'wait_ms': 850, 'state': brief, 'capture': brief})
+            key('A',180)  # fresh press in BRIEF deploys
             steps.append({'wait_ms': 32 * 1000 // 60})
             label = f'p{fleet}-{port}'
             steps.append({'wait_ms': 1200, 'state': label, 'capture': label})
