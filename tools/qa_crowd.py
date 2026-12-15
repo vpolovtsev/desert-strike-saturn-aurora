@@ -28,7 +28,7 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def fixture_source() -> str:
+def fixture_source(storm=False) -> str:
     # Twenty occupied cells each. Marrow kind 0 deploys two Twin units per
     # slot; balanced sides therefore yield forty living units apiece.
     slots = []
@@ -60,13 +60,14 @@ const struct { unsigned int body_bytes; Match state; } crowd_fixture = { sizeof(
     .base = {24, 24}, .wave = 12, .fighting = 1,
     .mission = -1, .locale = 2, .kinds = KINDS, .kits = (1<<KINDS)-1,
     .result = 0, .tick = 0, .relayOwner = -1,
+    .seals = {''' + ('1,1' if storm else '0,0') + '''},
     .slots = {20, 20}, .count = {40, 40},
     .fort = {{{11,1},{15,1}},{{11,1},{15,1}}},
     .roster = {
         {''' + slot_rows[0] + "},\n        {" + slot_rows[1] + "}\n    },\n    .field = {\n        {" + field_rows[0] + "},\n        {" + field_rows[1] + "}\n    }\n}};\n"
 
 
-def compile_fixture(directory: Path) -> bytes:
+def compile_fixture(directory: Path, storm=False) -> bytes:
     config = json.loads((ROOT / "saturn-dev.json").read_text(encoding="utf-8"))
     kit = (ROOT / config["kit"]).resolve()
     compiler = kit / "SH_COFF/sh-coff/bin/sh-coff-gcc.exe"
@@ -75,7 +76,7 @@ def compile_fixture(directory: Path) -> bytes:
     source = directory / "crowd_fixture.c"
     obj = directory / "crowd_fixture.o"
     binary = directory / "crowd_fixture.bin"
-    source.write_text(fixture_source(), encoding="ascii")
+    source.write_text(fixture_source(storm), encoding="ascii")
     subprocess.run([str(compiler), "-m2", "-Os", "-std=gnu99", "-fno-builtin",
                     "-I../..", "-c", source.name, "-o", obj.name], check=True, cwd=directory,
                    env={**os.environ, "PATH":str(compiler.parent)+os.pathsep+os.environ["PATH"]})
@@ -88,7 +89,7 @@ def compile_fixture(directory: Path) -> bytes:
     return section[4:4+length]
 
 
-def seed(source: Path, destination: Path) -> dict:
+def seed(source: Path, destination: Path, storm=False) -> dict:
     require(source.is_dir(), f"stopped-run sav directory not found: {source}")
     require(not destination.exists(), f"destination already exists: {destination}")
     require(source not in destination.parents, "seed directory cannot be inside the source run")
@@ -99,7 +100,7 @@ def seed(source: Path, destination: Path) -> dict:
     original = image_path.read_bytes()
     slots, newest = qa_backup.inspect(original, "match")
     with tempfile.TemporaryDirectory(prefix="crowd-fixture-", dir=ROOT / "build") as temp:
-        fixture = compile_fixture(Path(temp))
+        fixture = compile_fixture(Path(temp), storm)
     expected = slots[newest][3] - 12
     require(len(fixture) == expected,
             f"compiled Match is {len(fixture)} bytes; real save body is {expected} bytes")
@@ -126,13 +127,13 @@ def seed(source: Path, destination: Path) -> dict:
         elif path.is_file() and path.suffix.lower() in qa_backup.EXTENSIONS:
             shutil.copy2(path, target)
     return {
-        "command": f"python tools/qa_crowd.py {source} {destination}",
+        "command": f"python tools/qa_crowd.py {source} {destination}" + (" --storm" if storm else ""),
         "source_image": str(image_path), "seed_image": str(destination / image_path.name),
         "replaced_generation": name, "preserved_generation": slots[1 - newest][0],
         "serial": next_serial, "match_bytes": len(fixture),
         "fixture_sha256": hashlib.sha256(fixture).hexdigest(),
         "record_checksum": f"0x{checksum:08x}", "flags": {
-            "race": [2, 2], "defender": 2, "mission": -1, "locale": 2,
+            "stormfront": storm, "race": [2, 2], "defender": 2, "mission": -1, "locale": 2,
             "fighting": 1, "wave": 12, "relayOwner": -1,
             "occupied_cells_per_side": 20, "living_units_per_side": 40,
             "kit_variants": "alternating 0/1", "kind": 0,
@@ -145,9 +146,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sav_dir", type=Path, help="stopped emulator run's sav directory")
     parser.add_argument("destination", type=Path, help="new isolated seed directory (must not exist)")
+    parser.add_argument("--storm", action="store_true", help="exercise full weather and moving relay")
     args = parser.parse_args()
     try:
-        report = seed(args.sav_dir.resolve(), args.destination.resolve())
+        report = seed(args.sav_dir.resolve(), args.destination.resolve(), args.storm)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2))

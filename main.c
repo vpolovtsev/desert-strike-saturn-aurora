@@ -17,6 +17,7 @@ enum Screen { TITLE, FLEET, CHART, BRIDGE, FLIGHT, LANDING, BRIEF, CINEMA, FIELD
 enum { HOME_VIEW=78, RIVAL_VIEW=506, BASE_VIEW_V=80 };
 static enum Screen screen;
 static int race, locale, choice, skirmish, column, row, kind, destination, shoulderFrames;
+static int rival;
 static int node, dock, travel, variant, moving = -1, dirtyLog;
 static int manual, reel, reelPreview;
 static int previousKind, previousVariant;
@@ -45,6 +46,10 @@ static void selectField(int first) {
 static void helm(Uint16 down,Uint16 press) {
     if (selected<0 || selected>=game.count[0] || game.field[0][selected].hp<=0 ||
         (press&PER_DGT_TC)) selectField(selected+1);
+    if (stormMode() && (press&PER_DGT_TR)) {
+        cursor=activeRelay();
+        attached=0;
+    }
     if (selected<0) return;
     if (press&PER_DGT_TX) wing=!wing;
     if (press&PER_DGT_TZ) attached=1;
@@ -90,7 +95,8 @@ static void fieldOverlay(enum Screen next) {
 static void enterField(void) {
     race = game.race[0];
     locale = game.locale;
-    skirmish = game.mission < 0;
+    skirmish = stormMode()?2:game.mission<0;
+    if (skirmish==2) rival=game.race[1];
     if (!skirmish) dock = node = game.mission;
     column=2; row=4;
     kind = 0;
@@ -274,7 +280,10 @@ static void control(Uint16 down, Uint16 press) {
     if (screen == TITLE) {
         if (press & PER_DGT_ST) fleet();
     } else if (screen == FLEET) {
-        if (press & (PER_DGT_KU | PER_DGT_KD)) skirmish = !skirmish;
+        if (press & (PER_DGT_KU | PER_DGT_KD)) {
+            skirmish=(skirmish+((press&PER_DGT_KD)?1:2))%3;
+            message="";
+        }
         if (press & (PER_DGT_KL | PER_DGT_KR)) {
             race = (race + ((press & PER_DGT_KR) ? 1 : 2)) % 3;
             cockpitFaction(race);
@@ -282,13 +291,23 @@ static void control(Uint16 down, Uint16 press) {
             art(7+race);
             message = "";
         }
-        if (skirmish && (press & (PER_DGT_TL | PER_DGT_TR)))
+        if (skirmish && (press & (PER_DGT_TL | PER_DGT_TR))) {
             locale = (locale + ((press & PER_DGT_TR) ? 1 : 2)) % 3;
+            message="";
+        }
+        if (skirmish==2 && (press&PER_DGT_TB)) {
+            rival=(rival+1)%3;
+            message="";
+        }
         if (press & PER_DGT_TC) restore();
         else if (press & PER_DGT_TZ) startReel(0,1);
-        else if (press & PER_DGT_TX) toggleGuide();
+        else if (skirmish!=2 && (press & PER_DGT_TX)) toggleGuide();
         else if (press & (PER_DGT_TA | PER_DGT_ST)) {
-            if (skirmish) { newMatch(race, locale); enterField(); }
+            if (skirmish) {
+                if (skirmish==2) newStorm(race,locale,rival);
+                else newMatch(race,locale);
+                enterField();
+            }
             else { dock = logbook.lastPort[race]; chart(1); }
         }
     } else if (screen == CHART) {
@@ -516,12 +535,30 @@ static void hud(void) {
     meter(226,19,4,game.fort[1][0].hp>0,1,RGB(31,24,14));
     meter(233,19,8,game.fort[1][1].hp>0,1,RGB(31,17,10));
     meter(244,19,67,game.base[1],game.mission==BLACK_IRIS?48:24,RGB(31,9,8));
+    if (skirmish==2) {
+        for (int i=0;i<STORM_GOAL;i++) {
+            meter(98+i*13,19,11,game.seals[0]>i+1,1,RGB(8,31,23));
+            meter(197-i*13,19,11,game.seals[1]>i+1,1,RGB(31,12,7));
+        }
+        int charge=game.relayCharge;
+        meter(139,19,27,charge<0?-charge:charge,game.relayOwner<0?30:STORM_HOLD,
+              charge<0?RGB(31,12,7):RGB(8,31,23));
+    }
     const Slot *held=moving<0?0:slotAt(0,moving%COLUMNS,moving/COLUMNS);
     int k=held?held->kind:kind, alt=held?held->variant:variant;
     if (live && skirmish && selected>=0) {k=game.field[0][selected].kind; alt=game.field[0][selected].variant;}
     box(0,164,320,60); portrait(race,k,alt); radar();
     left(51,168,188,UI_TITLE,live && !skirmish?"Field telemetry":alt?kitName[race][k]:units[race][k].name);
-    if (live && skirmish) {
+    if (live && skirmish==2) {
+        left(51,180,34,UI_LABEL,"ALLY");
+        uiNumber(83,180,10,game.seals[0]-1,UI_VALUE);
+        left(104,180,28,UI_LABEL,"FOE");
+        uiNumber(131,180,10,game.seals[1]-1,UI_VALUE);
+        left(150,180,89,UI_BODY,game.relayOwner==0?"Ally lock":
+             game.relayOwner==1?"Enemy lock":game.relayCharge<0?"Foe claiming":
+             game.relayCharge?"Claiming":"First to 3");
+        left(51,194,188,UI_HINT,wing?"R relay   A post wing   B free":"R relay   A post unit   B free");
+    } else if (live && skirmish) {
         left(51,180,188,UI_BODY,wing?"Flight selected / formation orders":
              selected>=0 && game.orderU[selected]?"Unit posted / defend waypoint":"Unit selected / free pursuit");
         left(51,194,188,UI_HINT,game.wave>=12?"Overtime: 32 repair volleys per hull":"D-pad aim   Z track   Y pause");
@@ -547,7 +584,7 @@ static void hud(void) {
         left(98,180,25,UI_LABEL,f.u==1?(f.v==1?"1x1":"1x2"):(f.v==1?"2x1":"2x2"));
         left(128,180,50,UI_LABEL,isMelee(race,k)?"CONTACT":"REACH");
         uiNumber(177,180,21,fleetRatings(0,k,alt).reach,UI_VALUE);
-        left(51,194,188,UI_HINT,*message?message:"D-pad place   C kits   Z move/swap");
+        left(51,194,188,UI_HINT,*message?message:skirmish==2?"Take 3 relays or break their core":"D-pad place   C kits   Z move/swap");
     }
     commandKeys(live?(skirmish?2:1):0);
 }
@@ -555,12 +592,13 @@ static void registry(void) {
     fleetShip(race,frame-registryStart);
     mast(factions[race],callsign[race]);
     box(7,141,306,79);
-    left(18,149,190,UI_TITLE,skirmish?"Free skirmish":campaignName[race]);
-    right(212,150,90,UI_LABEL,skirmish?"LOCAL EXERCISE":"CAMPAIGN");
+    left(18,149,190,UI_TITLE,skirmish==2?"Stormfront":skirmish?"Free skirmish":campaignName[race]);
+    right(212,150,90,UI_LABEL,skirmish==2?"RELAY RACE":skirmish?"LOCAL EXERCISE":"CAMPAIGN");
     left(18,164,180,UI_BODY,skirmish?locales[locale]:fleetName[race]);
-    right(200,164,102,UI_VALUE,guidance(race)?"X guidance: on":"X guidance: off");
-    left(18,181,284,UI_HINT,*message?message:skirmish?
-         "L/R theater   Y expeditions":"D-pad fleet / mode   Y expeditions");
+    right(200,164,102,UI_VALUE,skirmish==2?factions[rival]:guidance(race)?"X guidance: on":"X guidance: off");
+    left(18,181,284,UI_HINT,*message?message:skirmish==2?
+         "L/R theater   B rival   Take 3 relays or break core":skirmish?
+         "L/R theater   Down Stormfront   Y expeditions":"D-pad fleet / mode   Y expeditions");
     actions(198,skirmish?"Start / Deploy":"Start / Chart","Z / Theatre","C / Restore");
 }
 static void navigation(void) {
@@ -735,7 +773,8 @@ static void commands(void) {
     for (int i=0;i<4;i++) cockpitKey(78,61+18*i,164,16,orders[i]);
     cockpitFocus(70,62+18*choice,180,14);
     uiCaption(24,142,272,18,UI_BODY,orderNote[choice]);
-    uiCaption(24,171,272,18,UI_BODY,message);
+    uiCaption(24,171,272,18,UI_BODY,*message?message:skirmish==2?
+              "First to 3 relays. Trailing fleet gets +4 per wave.":"");
     actions(194,"A / Select","B / Resume",0);
 }
 static void flightDeck(void) {
@@ -827,6 +866,8 @@ static void draw(void) {
         uiCaption(47,60,249,21,UI_TITLE,win?"Operation complete":outcome()==2?"Mutual destruction":"Operation lost");
         left(26,85,268,UI_LABEL,skirmish?locales[locale]:dispatches[race][node].call);
         left(26,99,268,UI_BODY,win&&!skirmish?dispatches[race][node].debrief:outcome()==2?"Neither side controls the field.":
+             skirmish==2 && game.seals[win?0:1]>STORM_GOAL?
+             (win?"Three relays secured. The front is yours.":"The enemy secured three relays."):
              win?"Enemy command core destroyed.":"Regroup and revise your formation.");
         left(26,114,268,UI_VALUE,win&&!skirmish?reward[node]:"");
         left(26,133,268,UI_LABEL,message);

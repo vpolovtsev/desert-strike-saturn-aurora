@@ -76,6 +76,30 @@ static void unpackPlate(const unsigned char *data) {
     }
 }
 extern const Uint32 fleetOrbits[];
+/* NBG1 line scroll gives the canyon depth without disturbing the eclipse
+   or moving the typography. The 15 immutable tables fit between the NBG0
+   shutter name page and the back color in B1. Only the base register
+   changes during the patrol. All offsets are in 16.16 screen pixels. */
+#define CANYON_LINES ((volatile Uint32 *)(VDP2_VRAM_B0+0x3c000))
+static int canyonBank;
+static void canyonInstall(void) {
+    volatile Uint16 *plate=(volatile Uint16 *)VDP2_VRAM_A0;
+    for (int y=0;y<224;y++) {
+        volatile Uint16 *row=plate+y*512;
+        for (int x=0;x<7;x++) {
+            row[320+x]=row[319-x];
+            row[511-x]=row[x];
+        }
+        int d=y>107?y-107:0;
+        for (int i=0;i<15;i++) {
+            int offset=((i-7)*d+58+116*8)/116-8;
+            CANYON_LINES[i*256+y]=(offset&0x7ff)<<16;
+        }
+    }
+    canyonBank=7;
+    slLineScrollTable1((void *)(CANYON_LINES+canyonBank*256));
+    slLineScrollModeNbg1(lineHScroll|lineSZ1);
+}
 static void orbitPlate(int race) {
     const Uint16 *inks=(const Uint16 *)fleetOrbits+race*16;
     volatile Uint16 *v=(volatile Uint16 *)VDP2_VRAM_A0;
@@ -180,6 +204,7 @@ void landscape(int site,int locale) {
     paintUnits();
     art(1+locale);
 }
+static void skyInstall(int biome);
 static void fieldGlass(int active) {
     fieldGlassEnabled=active;
     if (!active) { applyMenuAlpha(0); return; }
@@ -225,6 +250,7 @@ static void holdPicture(void) {
             }
         } else {
             const volatile Uint16 *line=src+((y+sy)&255)*512;
+            if (currentArt==0) sx=CANYON_LINES[canyonBank*256+y]>>16;
             for (int x=0;x<320;x++) if (!d[x]) d[x]=0x8000|line[(sx+x)&511];
         }
     }
@@ -235,6 +261,7 @@ static void holdPicture(void) {
     slSynch();   /* B0 is opaque before the first write to A0 */
 }
 static void installArt(int id,int land,int wasPhase) {
+    if (currentArt==0) slLineScrollModeNbg1(0);
     slScrPosNbg1(0,0);
     if (land) {
         static const signed char grade[3][3]={{-3,-4,-3},{-4,-4,-2},{-4,-2,-3}};
@@ -256,6 +283,7 @@ static void installArt(int id,int land,int wasPhase) {
     slScrAutoDisp(NBG0ON | NBG1ON);
     fieldGlass(land);
     if (land) {
+        skyInstall(id-1);
         if (fieldSite!=residentSite) { groundInstall(fieldSite); residentSite=fieldSite; }
         terrainScarsPalette((const volatile Uint16 *)(groundglassGround+fieldSite*GG_RECORD_BYTES+2*64));
         reliefTransfer(); visibleSite=fieldSite;
@@ -285,6 +313,7 @@ static void installArt(int id,int land,int wasPhase) {
         return;
     }
     unpackPlate(titlePlate);
+    if (id==0) canyonInstall();
 }
 void art(int id) {
     int land=id>=1 && id<=3, boot=currentArt<0;
@@ -303,6 +332,11 @@ void art(int id) {
     }
 }
 void backdropMotion(unsigned frame) {
+    if (currentArt==0) {
+        int t=((frame+112)>>4)%28;
+        canyonBank=t>14?28-t:t;
+        slLineScrollTable1((void *)(CANYON_LINES+canyonBank*256));
+    }
     if (currentArt>=ART_PHASE && currentArt<ART_PHASE+3) {
         /* Never overwrite a bank until a VBlank has transferred the last
            selection. If rendering overruns, drop the intermediate palette
@@ -656,6 +690,7 @@ static void unitMarks(int side,int index,Point p,int top) {
         crest(side?4:3,x+(lead?16:0),y-7);
 }
 #include "living_actors.inc"
+#include "weather.inc"
 static void drawVehicle(int s, int i,unsigned frame) {
     Vehicle *v = &game.field[s][i];
     Point pos = v->position;
@@ -704,6 +739,7 @@ static void drawVehicle(int s, int i,unsigned frame) {
     sprite.SRCA = (addr + 32 + pose*fieldUnits(cut,6)*8)/8;
     sprite.XA = p.u - 160 - 24 + ((sprite.CTRL & 0x10) ? 48-cut[0]-cut[2] : cut[0]);
     sprite.YA = p.v - 112 - 36 + cut[1];
+    fieldLighting(&sprite,p,frame,v->flash,sprite.CTRL&0x10);
     if (!pose) restingBody(&sprite,race,k,s,i,frame,depth);
     else slSetSprite(&sprite,depth*65536);
     livingUnit(&sprite,race,k,s,i,frame,depth,!pose?0:pose<=10?1:2);
@@ -751,6 +787,7 @@ static void structures(int s,unsigned frame) {
         sprite.SRCA = (addr+32+pose*56*48/2)/8;
         sprite.XA = pos.u - 160 - 28;
         sprite.YA = pos.v - 112 - 44;
+        if (!dead) fieldLighting(&sprite,pos,frame,d?d->flash:0,s);
         slSetSprite(&sprite, depth * 65536);
         if (d && !dead) {
             for (int n = 0; n < d->level; n++)
@@ -857,12 +894,13 @@ static void irisGrid(int u) {
     }
 }
 static void relay(unsigned frame) {
-    Point p = relaySite(game.locale), screen=project(p.u,p.v,0);
+    Point p = activeRelay(), screen=project(p.u,p.v,0);
     foundationShadow(screen,39+game.locale);
-    if (!intersects(screen,-34,-26,34,18)) return;
+    if (!intersects(screen,-44,-80,44,22)) return;
     int u=p.u, v=p.v, depth=depthAt(p);
     int ink=game.relayOwner==0 ? RGB(5,31,24) : game.relayOwner==1 ? RGB(31,10,8) : RGB(31,23,10);
     int owner=game.relayOwner==0 ? 1 : game.relayOwner==1 ? 2 : 0;
+    if (stormMode()) signalColumn(screen,owner,frame);
     groundLight(screen,game.relayOwner>=0 ? game.race[game.relayOwner] : game.locale,16+(int)((frame>>2)&3));
     int addr=RELAY_ART+game.locale*RELAY_BYTES;
     for (int i=-1;i<=1;i+=2) for (int j=-1;j<=1;j+=2) {
@@ -896,6 +934,7 @@ void arena(unsigned frame) {
         if (u<camera-300 || u>camera+260) continue;
         basinProp(u,(u/80+fieldSite)&1,loc);
     }
+    weather(loc,frame);
     if (game.mission!=-2) terrainPocket(loc);
     terrainScarsDraw();
     if (game.mission==BLACK_IRIS)

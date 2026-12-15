@@ -313,6 +313,7 @@ static void relay(void) {
         for (int owner = 0; owner < 2; owner++) {
             newMatch(0, locale);
             Point p=relaySite(locale);
+            assert(!stormMode() && activeRelay().u == p.u && activeRelay().v == p.v);
             assert(terrainAt(locale,p));
             assert(game.relayOwner == -1 && game.relayCharge == 0);
             game.count[0] = game.count[1] = 1;
@@ -353,6 +354,7 @@ static void relay(void) {
                 battle();
             }
             assert(game.credits[owner] == credits + 2 && game.relayOwner == owner);
+            assert(!game.seals[0] && !game.seals[1]);
             game.fighting = 0;
             recruit(0, 0, 0, 0, 0);
             refit(0, 0, 0, 0, 1);
@@ -362,6 +364,106 @@ static void relay(void) {
             assert(game.relayOwner == -1 && game.relayCharge == 0);
         }
     }
+}
+static void noPurchases(void) {}
+static void stormfront(void) {
+    for (int locale = 0; locale < 3; locale++) {
+        for (int side = 0; side < 2; side++) {
+            newStorm(0, locale, locale);
+            Point p = relaySite(locale);
+            assert(stormMode() && activeRelay().u == p.u && activeRelay().v == p.v);
+            assert(game.seals[0] == 1 && game.seals[1] == 1);
+            game.count[side] = 1;
+            game.count[1-side] = 0;
+            game.field[side][0].position = p;
+            game.fighting = 1;
+            int credits = game.credits[side];
+            for (int n = 0; n < 30; n++) battle();
+            int sign = side ? -1 : 1;
+            assert(game.relayOwner == side && game.relayCharge == sign * STORM_HOLD);
+            assert(game.seals[side] == 2 && game.credits[side] == credits + 2);
+            for (int n = 1; n < STORM_HOLD; n++) battle();
+            assert(game.relayOwner == side && game.relayCharge == sign);
+            assert(activeRelay().v == p.v);
+            Match saved = game;
+            battle();
+            assert(game.relayOwner == -1 && !game.relayCharge);
+            int flank = locale == 2 ? 32 : FIELD_WIDTH - 32;
+            assert(activeRelay().v == flank);
+            assert(game.wave == 2 && !game.fighting);
+            Match end = game;
+            game = saved;
+            battleWithProcurement(noPurchases);
+            assert(game.credits[side]==saved.credits[side]+6);
+            assert(game.credits[1-side]==saved.credits[1-side]+10);
+            game = saved;
+            battle();
+            assert(!memcmp(&game, &end, sizeof game));
+            /* When both crews still have a ship, release changes flanks
+               in place. The runner must reach the far bank under its own
+               power. At match point a capture ends the game immediately. */
+            game = saved;
+            game.count[1-side] = 1;
+            game.field[1-side][0].hp = 4;
+            game.field[1-side][0].position = (Point){side?50:550,88};
+            battle();
+            assert(game.fighting && game.wave==1 && activeRelay().v==flank);
+            game.count[1-side] = 0;
+            for (int i=0;i<450 && game.relayOwner<0;i++) battle();
+            assert(game.relayOwner==side && game.seals[side]==3);
+            game.relayCharge = sign;
+            battle();
+            assert(game.wave==2 && !game.fighting);
+            game.count[1-side]=0;
+            tickWave();
+            assert(outcome()==sign && game.seals[side]==4);
+            assert(activeRelay().v==FIELD_WIDTH-flank);
+            game = saved;
+            game.relayCharge = sign * 50;
+            game.count[side] = 0;
+            tickWave();
+            assert(game.wave == 2 && game.seals[side] == 2 && game.relayOwner == -1);
+            assert(game.relayCharge == 0 && activeRelay().v == flank);
+        }
+    }
+    newStorm(0, 0, 0);
+    Point p = activeRelay();
+    game.count[0] = 2;
+    game.count[1] = 0;
+    game.fighting = 1;
+    game.field[0][0].position = (Point){p.u + 25, p.v};
+    game.field[0][1].position = (Point){p.u + 55, p.v};
+    fieldOrder(0, (Point){p.u + 80, p.v});
+    battle();
+    assert(game.field[0][0].position.u == p.u + 26);
+    assert(game.field[0][1].position.u == p.u + 54);
+    /* A final capture and the loss of the last core hull on a mutual
+       overtime wipe are simultaneous. The result must be a draw. */
+    newStorm(0, 0, 0);
+    game.wave = 12;
+    game.seals[0] = 3;
+    game.relayCharge = 29;
+    game.fort[0][0].hp = game.fort[0][1].hp = 0;
+    game.base[0] = 2;
+    for (int s = 0; s < 2; s++) {
+        game.count[s] = 1;
+        Vehicle *v = &game.field[s][0];
+        v->kind = 2;
+        v->hp = 1;
+        v->position = activeRelay();
+        v->position.u += s * 36;
+    }
+    game.fighting = 1;
+    battle();
+    assert(game.seals[0] == 4 && game.base[0] == 0 && outcome() == 2);
+    for (int race = 0; race < 3; race++)
+        for (int locale = 0; locale < 3; locale++)
+        for (int rival = 0; rival < 3; rival++) {
+            newStorm(race, locale, rival);
+            assert(game.race[1]==rival && game.locale==locale);
+            for (int w = 0; w < 40 && !outcome(); w++) tickWave();
+            assert(outcome() && stormMode());
+        }
 }
 static void overtime(void) {
     newMatch(0, 0);
@@ -904,6 +1006,7 @@ int main(void) {
     terrainCombat();
     denseRoster();
     relay();
+    stormfront();
     overtime();
     denseFullSkirmish();
     fullOperations();

@@ -93,6 +93,11 @@ static void reference(void) {
             ground=gateBlocked(&g[0],u,v) || gateBlocked(&g[1],u,v);
             target=inside(x,y,tac.site.u*64/TAC_LENGTH,tac.site.v*26/WIDTH,3);
         }
+        if (stormMode()) {
+            Point p=activeRelay();
+            int dx=abs(x-p.u*65/LENGTH), dy=abs(y-p.v*28/FIELD_WIDTH);
+            target=(dx==2 && dy<2) || (dy==2 && dx<2);
+        }
         int view=x==left || x==right || (x>left && x<right && (y==0 || y==28));
         oracle[y][x]=side[1] ? RGB(31,9,6) : side[0] ? RGB(9,29,21) :
             target ? RGB(31,23,6) : view ? RGB(18,23,19) :
@@ -130,6 +135,15 @@ int main(void) {
                 scan();
             }
         }
+    for (int locale=0;locale<3;locale++) {
+        newStorm(0,locale,locale);
+        for (int phase=1;phase<=3;phase++) {
+            game.seals[0]=phase;
+            scan();
+            game.field[0][0].position=activeRelay();
+            scan();
+        }
+    }
     for (int race=0;race<3;race++) for (int chapter=0;chapter<3;chapter++) {
         tacStart(race,chapter);
         scan();

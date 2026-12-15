@@ -136,6 +136,20 @@ Point relaySite(int locale) {
     Point p = {300, (game.mission == -2 ? 16 : 64) + 24 * locale};
     return p;
 }
+/* In v4 ordinary skirmishes always leave both campaign counters zero.
+   A positive pair records one plus each Stormfront score. */
+int stormMode(void) {
+    return game.mission == -1 && game.seals[0] > 0 && game.seals[1] > 0;
+}
+Point activeRelay(void) {
+    Point p = relaySite(game.locale);
+    if (stormMode()) {
+        /* The just-scored site stays lit until the lock expires. */
+        int step = (game.seals[0] + game.seals[1] - 2 - (game.relayOwner >= 0)) % 3;
+        if (step) p.v = (step == 1) != (game.locale == 2) ? FIELD_WIDTH - 32 : 32;
+    }
+    return p;
+}
 /* Expeditions retain their original narrow-field geometry. */
 Point building(int side, int tier) {
     Point p;
@@ -440,6 +454,12 @@ void newMatch(int race, int locale) {
     skirmishShop(1);
     deploy();
 }
+void newStorm(int race, int locale, int defender) {
+    operation(race,locale,defender,-1,KINDS,31);
+    game.seals[0] = game.seals[1] = 1;
+    skirmishShop(1);
+    deploy();
+}
 int outcome(void) {
     int lose = game.base[0] <= 0;
     int win = game.mission == 0 ? game.fort[1][0].hp <= 0 :
@@ -448,6 +468,10 @@ int outcome(void) {
               game.base[1] <= 0 || (game.mission == 5 && game.seals[0] >= 2) ||
               (game.mission == 6 && game.seals[0] >= 3);
     if (game.result) return game.result;
+    if (stormMode()) {
+        win |= game.seals[0] > STORM_GOAL;
+        lose |= game.seals[1] > STORM_GOAL;
+    }
     return win && lose ? 2 : win ? 1 : lose ? -1 : 0;
 }
 /* Skirmish procurement runs only at muster. Prices, legal footprints and
@@ -654,14 +678,23 @@ void battleWithProcurement(void (*procure)(void)) {
     int overtime=game.mission==-1 && game.wave>=12;
     game.tick++;
     for (int p = 1; p <= 4; p++) paceReady[p] = !(game.tick % p);
-    Point relay = relaySite(game.locale);
+    int storm = stormMode(), held = storm && game.relayOwner >= 0;
+    int runner[2] = {-1, -1}, best[2];
+    Point relay = activeRelay();
     for (int s = 0; s < 2; s++)
         for (int i = 0; i < game.count[s]; i++) {
             nearest[s][i] = -1;
             Point f=footprint(game.race[s],game.field[s][i].kind);
             hull[s][i]=(Point){(f.u-1)*4,(f.v-1)*4};
-            if (game.field[s][i].hp > 0 && sq(game.field[s][i].position, relay) <= 24 * 24)
-                presence[s] = 1;
+            if (game.field[s][i].hp <= 0) continue;
+            int d = sq(game.field[s][i].position, relay);
+            if (d <= 24 * 24) presence[s] = 1;
+            /* Send one free chassis. The rest screen it and press the base. */
+            if (storm && !held && (s || !game.orderU[i]) &&
+                (runner[s] < 0 || d < best[s])) {
+                runner[s] = i;
+                best[s] = d;
+            }
         }
     for (int i = 0; i < game.count[0]; i++) {
         Vehicle *a = &game.field[0][i];
@@ -686,7 +719,9 @@ void battleWithProcurement(void (*procure)(void)) {
         if (game.relayCharge == 30 || game.relayCharge == -30) {
             game.relayOwner = game.relayCharge > 0 ? 0 : 1;
             game.credits[game.relayOwner] += 2;
-            if (game.mission == 5) game.seals[game.relayOwner]++;
+            if (game.mission == 5 || storm) game.seals[game.relayOwner]++;
+            /* The signed meter becomes a signed countdown during a lock. */
+            if (storm) game.relayCharge = game.relayOwner ? -STORM_HOLD : STORM_HOLD;
         }
     }
     if (game.noticeTime)
@@ -750,6 +785,9 @@ void battleWithProcurement(void (*procure)(void)) {
             if (ordered) {
                 movement.u = game.orderU[i] - 1;
                 movement.v = game.orderV[i];
+            } else if (i == runner[s] && game.relayOwner < 0 && !(presence[0] && presence[1])) {
+                movement = relay;
+                ordered = 1;
             }
             int du=movement.u-v->position.u,dv=movement.v-v->position.v;
             pursuing[s][i]=ordered?(du || dv):!inRange;
@@ -818,7 +856,7 @@ void battleWithProcurement(void (*procure)(void)) {
                 hit--;
             v->position = next[s][i];
             v->hp -= hit;
-            alive += v->hp > 0;
+            if (v->hp > 0) alive |= 1 << s;
         }
     }
     if (!alive && overtime)
@@ -840,9 +878,15 @@ void battleWithProcurement(void (*procure)(void)) {
         }
         game.base[s] -= siege[s][2];
     }
+    if (held) {
+        game.relayCharge += game.relayOwner ? 1 : -1;
+        if (!game.relayCharge) game.relayOwner = -1;
+    }
     if (outcome())
         game.fighting = 0;
-    else if (!alive) {
+    /* A lock grants time to press the siege. If one fleet is gone at
+       release, give it a fresh muster before another relay can score. */
+    else if (!alive || (held && game.relayOwner < 0 && alive != 3)) {
         game.fighting = 0;
         if (game.mission == 3 && game.wave == 3) {
             game.result = 1;
@@ -861,6 +905,10 @@ void battleWithProcurement(void (*procure)(void)) {
         game.relayOwner = -1;
         for (int s = 0; s < 2; s++)
             game.credits[s] += wavePay(game.income[s]);
+        if (storm && game.seals[0]!=game.seals[1]) {
+            int trailing=game.seals[0]<game.seals[1]?0:1;
+            game.credits[trailing]+=4;
+        }
         procure();
         deploy();
     }

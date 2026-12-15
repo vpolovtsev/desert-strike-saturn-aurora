@@ -21,7 +21,8 @@
  * Starting layouts and final compositions are emitted so that actual threats
  * and alternative responses can be inspected instead of assumed from labels.
  *
- * Match results are core outcomes only; tick/wave limits are stalls, never
+ * Stormfront includes mirror matches and tracks both relay scores.
+ * Ordinary match results are core outcomes only; tick/wave limits are stalls, never
  * draws. Wave lengths include the terminal partial wave. A copied-match
  * continuation is compared in the opening of every match.
  */
@@ -108,7 +109,7 @@ static void composition(int side) {
     }
 }
 
-static int doctrines[2],placement;
+static int doctrines[2],placement,storm;
 static void draft(void) {
     shop(0,doctrines[0],placement);
     shop(1,doctrines[1],placement);
@@ -128,7 +129,7 @@ static void study(int a, int b, int locale, int da, int db, int sample, int pair
         doctrines[0]=da;doctrines[1]=db;placement=sample;
         draft();
     } else {
-        newMatch(a,locale);
+        if (storm) newStorm(a,locale,b); else newMatch(a,locale);
         shop(0,da,sample);
     }
     for (int s = 0; s < 2; ++s) {
@@ -183,20 +184,23 @@ static void study(int a, int b, int locale, int da, int db, int sample, int pair
     composition(0);
     putchar(',');
     composition(1);
-    printf(",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+    printf(",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
            game.credits[0], game.credits[1], game.income[0], game.income[1],
            game.tech[0][0], game.tech[1][0], game.tech[0][1], game.tech[1][1],
            game.fort[0][0].level, game.fort[1][0].level,
            game.fort[0][1].level, game.fort[1][1].level);
+    if (storm) printf(",%d,%d",game.seals[0]-1,game.seals[1]-1);
+    putchar('\n');
 }
 
 int main(int argc, char **argv) {
     int samples = 3, mode;
     if (argc < 2 || argc > 3) {
-        fprintf(stderr, "Usage: qa_balance {as-played|paired|court-line} [deployment_samples: 1-%d]\n", MAX_SAMPLES);
+        fprintf(stderr, "Usage: qa_balance {as-played|paired|court-line|storm} [deployment_samples: 1-%d]\n", MAX_SAMPLES);
         return 2;
     }
     if (!strcmp(argv[1], "as-played")) mode = 0;
+    else if (!strcmp(argv[1],"storm")) { storm=1; mode=0; }
     else if (!strcmp(argv[1], "paired")) mode = 1;
     else if (!strcmp(argv[1],"court-line")) mode=2;
     else {
@@ -212,7 +216,7 @@ int main(int argc, char **argv) {
         }
         samples = (int)n;
     }
-    puts("race0,race1,terrain,doctrine0,doctrine1,sample,result,waves,total_ticks,wave_ticks,core0,core1,opening_credits0,opening_credits1,opening_layout0,opening_layout1,final_composition0,final_composition1,credits0,credits1,income0,income1,hull0,hull1,cycle0,cycle1,fort0_level0,fort0_level1,fort1_level0,fort1_level1");
+    printf("race0,race1,terrain,doctrine0,doctrine1,sample,result,waves,total_ticks,wave_ticks,core0,core1,opening_credits0,opening_credits1,opening_layout0,opening_layout1,final_composition0,final_composition1,credits0,credits1,income0,income1,hull0,hull1,cycle0,cycle1,fort0_level0,fort0_level1,fort1_level0,fort1_level1%s\n",storm?",locks0,locks1":"");
     /* Probe the hardest aggregate threat without adding specialist picks to
        the all-fleet matrix or counting its games as an independent sample. */
     if (mode==2) {
@@ -224,8 +228,8 @@ int main(int argc, char **argv) {
         return ferror(stdout)?1:0;
     }
     for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b) if (a != b)
-            for (int locale = 0; locale < 3; ++locale) if (mode || locale==b)
+        for (int b = 0; b < 3; ++b) if (a != b || storm)
+            for (int locale = 0; locale < 3; ++locale) if (storm || mode || locale==b)
                 for (int da = 0; da < DOCTRINES; ++da)
                     for (int db = 0; db < (mode?DOCTRINES:1); ++db)
                         for (int sample = 0; sample < samples; ++sample)

@@ -624,11 +624,21 @@ void radar(void) {
     }
     int targetX=expedition?tac.site.u*(W-2)/TAC_LENGTH:-3;
     Uint32 targetY=expedition?7u<<(tac.site.v*(H-3)/WIDTH):0;
+    int storm=stormMode();
+    if (storm) {
+        Point p=activeRelay();
+        targetX=p.u*(W-1)/LENGTH-2;
+        targetY=1u<<(p.v*(H-1)/FIELD_WIDTH-2);
+    }
     const Uint32 all=(1u<<H)-1;
     for (int x=0;x<W;x++) {
         Uint32 a=mask[0][x], b=mask[1][x];
         Uint32 view=(x==left || x==right) ? all : x>left && x<right ? (1u<<(H-1))|1u : 0;
         Uint32 target=(x>=targetX && x<=targetX+2) ? targetY : 0;
+        if (storm && x>=targetX && x<=targetX+4) {
+            static const unsigned char ring[]={14,17,17,17,14};
+            target=targetY*ring[x-targetX];
+        }
         Uint32 dirty=radarFresh ? all : (a^last[0][x])|(b^last[1][x])|
             (view^last[2][x])|(target^last[3][x]);
         Uint32 oldA=last[0][x], oldB=last[1][x], oldView=last[2][x], oldTarget=last[3][x];

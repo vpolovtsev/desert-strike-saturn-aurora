@@ -10,6 +10,8 @@
 #define PULSE_MAX_U 400
 #define PULSE_DAMAGE 3
 #define MAX_UNITS 40
+#define STORM_GOAL 3
+#define STORM_HOLD 120
 #define LENGTH 600
 #define WIDTH 80
 #define FIELD_WIDTH 176
@@ -61,8 +63,11 @@ void fieldRelease(int index);
 void restoreFormation(int oldGrid);
 Point building(int side, int tier);
 Point relaySite(int locale);
+Point activeRelay(void);
+int stormMode(void);
 int occupied(int side, int c, int r);
 void newMatch(int race, int locale);
+void newStorm(int race, int locale, int defender);
 void operation(int race, int locale, int defender, int mission, int kinds, int kits);
 int outcome(void);
 int terrainAt(int locale, Point p);
