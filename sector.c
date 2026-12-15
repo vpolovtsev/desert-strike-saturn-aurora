@@ -659,6 +659,28 @@ static void chartLock(Point p,int size,int selected) {
     for (int j=-1;j<=1;j++) stroke(x-3,y+j,x+3,y+j,ink,346);
     stroke(x,y,x,y+1,RGB(2,2,5),345);
 }
+/* Each visited body has a berth clear of the neighboring silhouettes.
+   The short pulsing tether always points back to the actual stop, even
+   while the player is looking at a different destination. */
+static const short mooring[3][8][2]={
+    {{92,90},{93,89},{182,122},{91,94},{163,126},{263,53},{188,124},{269,128}},
+    {{295,127},{175,61},{167,63},{292,88},{172,137},{136,62},{24,85},{94,123}},
+    {{102,122},{106,118},{217,60},{28,51},{177,102},{230,68},{300,97},{236,65}}
+};
+static void dockedHull(int race,int dock,unsigned frame) {
+    Point a=fix[dock];
+    if (dock==ANCHORAGE) {
+        chartShip(race,a.u+4,a.v-11,130,28*256,frame);
+        return;
+    }
+    int u=mooring[race][dock][0],v=mooring[race][dock][1];
+    for (int i=0;i<3;i++) {
+        int k=39+(int)((frame/3+5*i)%15);
+        int x=a.u+((u-a.u)*k>>6),y=a.v+((v-a.v)*k>>6);
+        stroke(x,y,x,y+1,i?accent[race]:RGB(31,29,21),350);
+    }
+    chartShip(race,u,v,94,28*256,frame);
+}
 void plotRoute(int race,int dock,int target,int travel,unsigned frame) {
     static const unsigned char prev[PORTS]={ANCHORAGE,0,1,0,1,2,5,5};
     chartFixes(race);
@@ -679,8 +701,7 @@ void plotRoute(int race,int dock,int target,int travel,unsigned frame) {
         }
         if (i==target) astrolabe(race,target,frame);
     }
-    Point a=fix[dock];
-    chartShip(race,a.u+4,a.v-11,130,28*256,frame);
+    dockedHull(race,dock,frame);
 }
 
 /* Clip at the near plane; VDP1 clips the projected geometry to the raster.

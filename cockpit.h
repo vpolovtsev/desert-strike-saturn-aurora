@@ -5,6 +5,7 @@
 /* Select before clearing and installing a new screen. */
 void cockpitFaction(int race);
 void filmMatte(int t,int length);
+void signalBars(int x,int t);
 void modeRibbon(int mode);
 void registryPlate(int y,int h);
 void fleetTabs(int race);

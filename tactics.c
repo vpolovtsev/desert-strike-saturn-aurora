@@ -7,7 +7,7 @@ const TacGate tacGates[3][3][2] = {
     {{{180,250,2,45,0},{475,555,34,77,0}},{{170,250,34,77,0},{470,580,2,45,0}},{{190,270,4,47,0},{510,590,29,50,1}}},
     {{{155,225,32,75,0},{475,555,4,47,0}},{{175,250,29,50,1},{485,570,29,50,1}},{{175,245,30,73,0},{500,590,2,45,0}}}
 };
-static const Point route[3][3][3] = {
+const Point tacRoutes[3][3][3] = {
     {{{310,22},{620,60},{970,40}},{{320,55},{650,20},{970,35}},{{300,60},{650,22},{970,45}}},
     {{{320,22},{640,58},{970,35}},{{710,58},{360,22},{90,45}},{{330,22},{670,58},{970,40}}},
     {{{650,22},{100,40},{970,40}},{{330,20},{670,60},{970,35}},{{310,55},{660,22},{970,45}}}
@@ -103,7 +103,7 @@ static void move(Vehicle *v, int du, int dv) {
 }
 static void publish(void) {
     int race = game.race[0];
-    tac.site = route[race][tac.chapter][tac.stage < 2 ? tac.stage : 2];
+    tac.site = tacRoutes[race][tac.chapter][tac.stage < 2 ? tac.stage : 2];
     if (race == 2 && tac.chapter == 1 && tac.stage < 2) {
         int first = tac.stage * 2;
         if (first < game.count[1] && game.field[1][first].hp > 0)
@@ -126,7 +126,7 @@ void tacStart(int race, int chapter) {
             Vehicle v = {0};
             v.kind = s ? ((i + chapter) % 2) : squad[race][chapter][i];
             if (s) {
-                Point p = route[race][chapter][i / 2];
+                Point p = tacRoutes[race][chapter][i / 2];
                 v.position.u = p.u + (race == 0 && chapter == 2 && i < 4 && !(i & 1) ? 0 : 25 + (i % 2) * 24);
                 v.position.v = p.v + (race == 0 && chapter == 2 && i < 4 && !(i & 1) ? 0 : (i % 2 ? 12 : -12));
                 if (v.position.v < 0) v.position.v = 0;
@@ -301,7 +301,7 @@ int tacStep(int du, int dv, int switchLead, int burst) {
                 }
             }
         } else if (s && game.race[0] == 2 && tac.chapter == 1 && i < 4 && !(game.tick & 1)) {
-            Point home = route[2][1][i / 2];
+            Point home = tacRoutes[2][1][i / 2];
             int patrol = (game.tick / 100) & 1 ? -1 : 1;
             if (v->position.u < home.u - 35) patrol = 1;
             if (v->position.u > home.u + 70) patrol = -1;
@@ -314,7 +314,7 @@ int tacStep(int du, int dv, int switchLead, int burst) {
     }
     if (tac.stage < 2) {
         int race = game.race[0], chapter = tac.chapter, complete = 0;
-        Point p = route[race][chapter][tac.stage];
+        Point p = tacRoutes[race][chapter][tac.stage];
         Point leader = game.field[0][lead].position;
         int near = distance(leader, p) <= 24 * 24;
         if (race == 0 && chapter == 2) {
@@ -350,7 +350,7 @@ int tacStep(int du, int dv, int switchLead, int burst) {
         }
         if (complete) { tac.stage++; tac.charge = 0; }
     } else if (distance(game.field[0][game.race[0] == 0 && tac.chapter == 1 ? 2 : lead].position,
-                        route[game.race[0]][tac.chapter][2]) <= 24 * 24) {
+                        tacRoutes[game.race[0]][tac.chapter][2]) <= 24 * 24) {
         game.result = 1;
         game.fighting = 0;
     }

@@ -1,6 +1,33 @@
 # Only input goes to the game. The debugger snapshot is read-only telemetry;
 # it is never loaded, patched, or copied back into the emulator's state dir.
 function Invoke-Flight([string]$id) {
+    if ($id -match '^(union|court|choir)-film$') {
+        # No controller input in transit. Save exactly one state and image
+        # per shot. Read scene and animation tick from this disc's own COFF.
+        $prefix=$Matches[1]
+        $shots=@(
+            @(14,106,'orbit'),@(7,8,'launch'),@(7,107,'pass'),
+            @(3,14,'bridge'),@(4,14,'phase'),@(5,57,'touch'),@(6,0,'dispatch')
+        )
+        $index=0
+        for ($probe=0; $probe -lt 64; $probe++) {
+            Save-State 'film-position'
+            $state=Join-Path $run 'film-position.mc0'
+            $reading=& python (Join-Path $Project 'tools/planetfall_gate.py') $Cue $state --travel
+            if ($LASTEXITCODE) { throw "Cannot read $id shot" }
+            $scene,$tick=([string]$reading).Split(' ')
+            $expect=$shots[$index]
+            if ([int]$scene -eq [int]$expect[0] -and [int]$tick -ge [int]$expect[1]) {
+                $label=$prefix+'-'+$expect[2]
+                Copy-Item -LiteralPath $state -Destination (Join-Path $run ($label+'.mc0'))
+                if ([int]$scene -eq 6) { Wait-Emulation 850 }
+                Save-Frame $label
+                $index++
+                if ($index -eq $shots.Count) { return }
+            } elseif ([int]$scene -eq 6) { throw "$prefix missed shot $($expect[2])" }
+        }
+        throw "$prefix did not reach dispatch"
+    }
     if ($id -eq 'arrival') {
         # A slow cut can swallow a timed tap. Read the scene, then use
         # regular pad input; never load or change the observed state.

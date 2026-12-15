@@ -208,6 +208,17 @@ int main(int argc,char **argv) {
         if (!chartBlocked(fix[0].u-span,fix[0].v,fix[0].u+span,fix[0].v))
             fail("crossing disc",race,0,0);
         for (int port=0;port<PORTS;port++) {
+            for (int t=0;t<256;t+=3) {
+                reset(); dockedHull(race,port,(unsigned)t);
+                Bounds hull=checkCommands("mooring",race,t,1);
+                aperture("mooring",hull,race,t,1,318,32,149);
+                for (int j=0;j<PORTS;j++) {
+                    Point p=fix[j];
+                    int dx=maximum(0,maximum(hull.minx-p.u,p.u-hull.maxx));
+                    int dy=maximum(0,maximum(hull.miny-p.v,p.v-hull.maxy));
+                    if (dx*dx+dy*dy<radius[j]*radius[j]) fail("mooring intersects disc",race,port,j);
+                }
+            }
             reset(); linkPorts(origin[port],port,1,0);
             if (!commandCount) fail("invisible route",race,port,0);
             for (int i=0;i<commandCount && i<COLLECT_LIMIT;i++) {

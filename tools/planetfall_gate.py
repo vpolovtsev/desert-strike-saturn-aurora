@@ -18,5 +18,7 @@ def coff_symbols(path):
 
 
 if __name__=='__main__':
-    address=coff_symbols(Path(sys.argv[1]).with_suffix('.coff'))['screen']
-    print(int.from_bytes(flight_probe.region(flight_probe.ram_words(sys.argv[2]),address,4),'big'))
+    addresses=coff_symbols(Path(sys.argv[1]).with_suffix('.coff'))
+    ram=flight_probe.ram_words(sys.argv[2])
+    keys=['screen','travel'] if '--travel' in sys.argv else ['screen']
+    print(*(int.from_bytes(flight_probe.region(ram,addresses[key],4),'big') for key in keys))

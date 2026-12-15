@@ -44,6 +44,10 @@ _fieldFittings:
 _fieldSheets:
     .incbin "build/field-bank.lz"
     .align 2
+    .global _sortieMaps
+_sortieMaps:
+    .incbin "assets/solstice-routes.bin"
+    .align 2
     .global _weatherArt
 _weatherArt:
     .incbin "assets/solstice-air.bin"

@@ -162,6 +162,10 @@ def _field(site, record):
         if kind > 9 or scale > 24:
             raise ValueError(f"{label}: invalid attachment {anchor}")
     _inks(label, record[32:544])
+    for k in range(7488,7680,32):
+        if record[k:k+2] != bytes(2):
+            raise ValueError(f"{label}: scenery index zero is opaque")
+        _inks(label + " scenery", record[k+2:k+32])
     _inks(label + " light tracks", record[TRACKS:ANCHORS])
     if 0 in record[HEADER:]:
         raise ValueError(f"{label}: transparent ground index")

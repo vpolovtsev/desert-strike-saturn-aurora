@@ -91,17 +91,23 @@ class Project:
         batch = self.qa / "native-test.cmd"
         compile_args = ["cl", "/nologo", "/O2", "/std:c11", "/UNDEBUG", *sources, "/Fe:match-test.exe"]
         typography = self.qa / "type-test.exe"
+        stream = self.qa / "stream-test.exe"
+        stream_args = ["cl", "/nologo", "/O2", "/std:c11", "/UNDEBUG",
+                       str(self.root / "tests" / "stream.c"), str(self.root / "campaign.c"),
+                       "/Fe:stream-test.exe"]
         type_args = ["cl", "/nologo", "/O2", "/std:c11", "/UNDEBUG",
                      "/I" + str(self.root / "tests"), str(self.root / "tests" / "typography.c"),
                      "/Fe:type-test.exe"]
-        batch.write_text("@echo off\ncall \"" + str(setup) + "\" >nul\nif errorlevel 1 exit /b %errorlevel%\n" +
-                         subprocess.list2cmdline(compile_args) + "\nif errorlevel 1 exit /b %errorlevel%\n" +
-                         '"' + str(executable) + '"\nif errorlevel 1 exit /b %errorlevel%\n' +
-                         subprocess.list2cmdline(type_args) + "\nif errorlevel 1 exit /b %errorlevel%\n" +
+        batch.write_text("@echo off\ncall \"" + str(setup) + "\" >nul\nif not %errorlevel%==0 exit /b 1\n" +
+                         subprocess.list2cmdline(compile_args) + "\nif not %errorlevel%==0 exit /b 1\n" +
+                         '"' + str(executable) + '"\nif not %errorlevel%==0 exit /b 1\n' +
+                         subprocess.list2cmdline(stream_args) + "\nif not %errorlevel%==0 exit /b 1\n" +
+                         '"' + str(stream) + '"\nif not %errorlevel%==0 exit /b 1\n' +
+                         subprocess.list2cmdline(type_args) + "\nif not %errorlevel%==0 exit /b 1\n" +
                          '"' + str(typography) + '"\nexit /b %errorlevel%\n', encoding="utf-8")
         log = self.run(["cmd.exe", "/d", "/c", str(batch)], "native-test", cwd=self.qa)
-        return {"executable": str(executable), "typography": str(typography), "asserts_enabled": True,
-                "result": log.read_text(encoding="utf-8", errors="replace").splitlines()[-4:]}
+        return {"executable": str(executable), "stream": str(stream), "typography": str(typography), "asserts_enabled": True,
+                "result": log.read_text(encoding="utf-8", errors="replace").splitlines()[-6:]}
 
     def check(self):
         from lantern_layout import SLOTS, check_layout
@@ -156,6 +162,7 @@ class Project:
         for symbol, filename in (("solsticeDecks", "solstice-decks.bin"),
                                  ("solsticePilots", "solstice-pilots.bin"),
                                  ("solsticeType", "solstice-type.bin"),
+                                 ("sortieMaps", "solstice-routes.bin"),
                                  ("solsticeSpace", "solstice-space.bin")):
             offset = address(symbol) - start
             source = self.path("assets/" + filename).read_bytes()

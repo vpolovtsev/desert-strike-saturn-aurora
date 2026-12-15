@@ -727,6 +727,17 @@ def daylight(rgb,sky):
     return np.clip(ink,5,250)
 
 
+def shore_inks(b, sky):
+    # Two large VDP1 shoreline cels per climate live in permanent slots.
+    # Grade only the active pair. Reinstall the four original palettes
+    # too, so every installed bank is independent of play order.
+    raw=np.frombuffer((ROOT/'assets/biome-props.bin').read_bytes(),'>u2')
+    lut=raw.reshape(6,688)[:,:16].copy()
+    pair=lut[b*2:b*2+2,1:]
+    pair[:]=rgb15(daylight(rgb24(pair).astype('f'),sky))
+    return lut.tobytes()
+
+
 def encode(s):
     pal,ids=quantize(daylight(s.rgb,s.sky),191)
     s.tracks=daylight(s.tracks,s.sky)
@@ -749,6 +760,7 @@ def encode(s):
         # 128 x 64 one-bit cells, addressed before height projection.
         wet=s.tidal.reshape(64,4,128,8).sum((1,3))>=16
         data[6464:7488]=np.packbits(wet).tobytes()
+    data[7488:7680]=shore_inks(s.b,s.sky)
     data.extend(values.tobytes())
     if len(data)!=RECORD: raise ValueError('incorrect field bank size')
     return data

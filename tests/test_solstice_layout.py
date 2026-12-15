@@ -29,6 +29,7 @@ def field(site=0, biome=0):
     data[:7] = b"SOL1" + bytes((site, biome, 1))
     data[32:544] = INK*256
     data[1600:5696] = INK*2048
+    data[7488:7680] = (bytes(2) + INK*15)*6
     if biome == 2:
         data[6464] = 0x80
     return data + b"\x01"*(1024*256)
@@ -137,7 +138,7 @@ class SolsticeLayout(unittest.TestCase):
         for offset, value, reason in (
             (5, 1, "theater"), (6, 97, "anchors"), (5696, 4, "anchor 0"),
             (7, 6, "lighting"), (6464, 1, "tidal mask"), (5696+3, 10, "attachment"),
-            (5696+4, 25, "attachment"), (544-2, 0, "RGB555"), (5696-2, 0, "light tracks"), (-1, 0, "transparent"),
+            (7488, 1, "scenery"), (7490, 0, "scenery"), (5696+4, 25, "attachment"), (544-2, 0, "RGB555"), (5696-2, 0, "light tracks"), (-1, 0, "transparent"),
         ):
             with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, reason):
                 corrupt = field()

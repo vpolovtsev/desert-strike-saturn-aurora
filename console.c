@@ -256,6 +256,19 @@ void filmMatte(int t,int length) {
     span(184,marker-7,marker,palettes[theme].trim);
     span(184,marker,marker+2,palettes[theme].ink);
 }
+void signalBars(int x,int t) {
+    if (t==74) solid(275,171,34,12,0);
+    for (int i=0;i<11;i++) {
+        unsigned phase=7*i+3*t;
+        int height=1+((phase^(phase>>2))&7);
+        if (t>136) height>>=1;
+        for (int j=0;j<10;j++) {
+            Uint16 ink=j<height?palettes[theme].trim:j==height?palettes[theme].ink:0;
+            pixel(x+i*3,181-j,ink);
+            pixel(x+i*3+1,181-j,ink);
+        }
+    }
+}
 void meter(int x, int y, int w, int value, int max, int color) {
     int filled = value > 0 && max > 0 ? (value * w + max - 1) / max : 0;
     if (filled > w) filled = w;
@@ -505,34 +518,113 @@ static int gateBlocked(const TacGate *g, int u, int v) {
                     (v < g->lo || v > g->hi));
 }
 
-void routeChart(int race, int chapter) {
-    if (race < 0 || race >= 3 || chapter < 0 || chapter >= 3) return;
-    int key = race * 3 + chapter;
-    if (chartKey == key) return;
-    chartKey = key;
-    const TacGate *g = tacGates[race][chapter];
-    /* Plate x218..303, y41..77; map interior x220..301, y43..75. */
-    for (int y=41; y<=77; y++) for (int x=218; x<=303; x++) {
-        Uint16 color;
-        if (x==218 || x==303 || y==41 || y==77)
-            color=RGB(9,18,18);
-        else if (x==219 || x==302 || y==42 || y==76)
-            color=RGB(4,11,12);
-        else {
-            int u=(x-220)*1079/81, v=(y-43)*79/32;
-            int blocked=gateBlocked(&g[0],u,v) || gateBlocked(&g[1],u,v);
-            color=blocked ? RGB(8,15,17) :
-                (((x-220)%10==0 || (y-43)%8==0) ? RGB(5,11,12) : RGB(2,7,8));
-            /* Start and exit remain distinct even on a dark shoulder. */
-            int westbound=race==1 && chapter==1;
-            int start=westbound?298:223, exit=westbound?223:298;
-            if (y>=57 && y<=59 && x>=start-1 && x<=start+1)
-                color=RGB(10,27,22);
-            if (y>=57 && y<=59 && x>=exit-1 && x<=exit+1)
-                color=RGB(29,23,9);
-        }
-        pixel(x,y,color);
+/* One compact topographic strip per sortie, derived from the linked
+   expedition surface. The gate and objective coordinates are the same
+   tables the wing actually flies. A return leg can run westbound. */
+extern const Uint8 sortieMaps[];
+static Point deskCoordinate(Point p) {
+    return (Point){16+p.u*288/TAC_LENGTH,36+p.v*64/WIDTH};
+}
+static void plotSpan(Point a,Point b,int ink,int under) {
+    int dx=b.u-a.u,dy=b.v-a.v;
+    int n=dx<0?-dx:dx,h=dy<0?-dy:dy;
+    if (h>n) n=h;
+    if (!n) return;
+    int u=(a.u<<8)+128,v=(a.v<<8)+128;
+    dx=dx*256/n; dy=dy*256/n;
+    for (int i=0;i<=n;i++,u+=dx,v+=dy) {
+        int x=u>>8,y=v>>8;
+        if (under) {
+            pixel(x,y-1,RGB(1,1,3));
+            pixel(x,y,RGB(1,1,3));
+            pixel(x,y+1,RGB(1,1,3));
+        } else if (i%5!=3) pixel(x,y,ink);
     }
+}
+static void plotLeg(const TacGate *g,Point from,Point to,int ink,int under) {
+    int east=to.u>from.u;
+    Point start=deskCoordinate(from);
+    for (int i=0;i<2;i++) {
+        const TacGate *q=g+(east?i:1-i);
+        if (east?(from.u>=q->u1 || to.u<=q->u0):(from.u<=q->u0 || to.u>=q->u1)) continue;
+        int center=(q->lo+q->hi)>>1;
+        if (q->split) center=to.v<center?q->lo/2:(q->hi+WIDTH)/2;
+        Point a=deskCoordinate((Point){east?q->u0-9:q->u1+9,center});
+        Point b=deskCoordinate((Point){east?q->u1+9:q->u0-9,center});
+        plotSpan(start,a,ink,under);
+        plotSpan(a,b,ink,under);
+        start=b;
+    }
+    plotSpan(start,deskCoordinate(to),ink,under);
+}
+static void plotPin(Point p,int order,int light,int west) {
+    static const unsigned char figure[][5]={
+        {0,0,0,0,0},{2,6,2,2,7},{7,1,7,4,7},{0,0,0,0,0}
+    };
+    p=deskCoordinate(p);
+    int aim=order==0 || order==3;
+    int ink=light?RGB(31,31,30):order==0?RGB(5,31,25):
+            order==3?RGB(18,31,12):RGB(31,22,7);
+    for (int i=-7;i<=7;i++) for (int j=-7;j<=7;j++) {
+        int x=i<0?-i:i,y=j<0?-j:j,d=x+y;
+        if (!aim && (x>5 || y>5)) continue;
+        if (d>7) continue;
+        int mark=d==6 || (!aim && (x==4 || y==4) && d<6);
+        if (!aim && y<=2 && x<=1) mark=figure[order][j+2]&(4>>(i+1));
+        if (aim && x<=2 && y<=2)
+            mark=order==0?((west?-i:i)+y==2 || (!j && i==0)):x+y<=2;
+        pixel(p.u+i,p.v+j,mark?ink:RGB(1,2,4));
+    }
+}
+void routeChart(int race, int chapter, unsigned frame) {
+    static const Uint16 ramp[3][4]={
+        {RGB(5,3,5),RGB(10,5,5),RGB(15,8,6),RGB(21,12,7)},
+        {RGB(2,2,6),RGB(4,5,10),RGB(6,9,14),RGB(12,15,19)},
+        {RGB(1,3,6),RGB(2,6,8),RGB(3,10,12),RGB(7,14,13)}
+    };
+    static const Uint16 leg[3]={RGB(10,30,25),RGB(31,22,7),RGB(27,30,26)};
+    static int pulse;
+    if ((unsigned)race>=3 || (unsigned)chapter>=3) return;
+    int key = race * 3 + chapter;
+    int west=race==1 && chapter==1;
+    Point home={west?1020:35,30};
+    const Point *dest=tacRoutes[race][chapter];
+    if (chartKey!=key) {
+        chartKey=key; pulse=-1;
+        const TacGate *g=tacGates[race][chapter];
+        const Uint16 *tone=ramp[(race+chapter)%3];
+        const Uint8 *image=sortieMaps+key*1152;
+        solid(12,32,296,72,RGB(1,2,4));
+        for (int y=0;y<64;y++) {
+            int v=y*WIDTH/64;
+            volatile Uint16 *out=hud+(36+y)*512+16;
+            for (int x=0;x<288;x++) {
+                int u=x*15>>2;
+                int val=(image[(y>>1)*36+(x>>3)]>>(6-(x&6)))&3;
+                int col=tone[val];
+                if (x%36==0 || y%16==0) col+=RGB(2,2,2)&32767;
+                if (gateBlocked(g,u,v) || gateBlocked(g+1,u,v))
+                    col= ((x+y)&3)?RGB(5,2,6):RGB(24,8,4);
+                out[x]=col;
+            }
+        }
+        for (int y=35;y<=100;y++) {
+            pixel(15,y,palettes[theme].edge);
+            pixel(304,y,palettes[theme].edge);
+        }
+        for (int d=0;d<=1;d++) {
+            int y=d?100:35;
+            span(y,15,305,palettes[theme].edge);
+            for (int x=16;x<=304;x+=36)
+                span(y,x-1,x+1,palettes[theme].trim);
+        }
+        for (int under=1;under>=0;under--) for (int j=2;j>=0;j--)
+            plotLeg(g,j?dest[j-1]:home,dest[j],leg[j],under);
+    }
+    int active=(frame>>5)&3;
+    if (pulse==active) return;
+    pulse=active;
+    for (int j=0;j<=3;j++) plotPin(j?dest[j-1]:home,j,j==active,west);
 }
 
 /* A column bit mask is cheaper than rewriting 1,914 VDP2 words every frame.

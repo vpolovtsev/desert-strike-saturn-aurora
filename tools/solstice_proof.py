@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from PIL import Image
 from flight_probe import region
+from formation_proof import verify_installed
 from planetfall_gate import coff_symbols
 from planetfall_optics import section, channels, field_plane
 from solstice_layout import RECORD, HEADER, POSE, _files
@@ -170,6 +171,10 @@ def field_check(c, site, files):
     sky=(ROOT/'assets/solstice-air.bin').read_bytes()[biome*9216:(biome+1)*9216]
     check(big(c.v1['VRAM'][0x680a0:0x688a0])==sky[:2048] and
           big(c.v1['VRAM'][0x77c40:0x79840])==sky[2048:],name+': wrong weather patterns')
+    for k in range(6):
+        address=(0x68a00 if k<3 else 0x7ee00)+(k%3)*1376
+        check(big(c.v1['VRAM'][address:address+32])==rec[7488+32*k:7520+32*k],
+              name+': shore lighting differs from ground')
     commands=list(c.commands())
     veils=[q for q in commands if q[0]==2 and q[2]==0x88 and q[4]*8 in (0x680a0,0x77c40)]
     check(veils and len(commands)<1900,name+': missing weather or command overflow')
@@ -184,7 +189,10 @@ def field_check(c, site, files):
     hits=int(mask.sum())
     # A field with no legible untreated terrain is itself a regression.
     check(hits>7000, f'{name}: only {hits} ground pixels match the displayed frame')
-    return dict(label=name,site=site,biome=biome,sky=rec[7],captions=c.captions(),
+    installed=verify_installed(c.v1['VRAM'],site)
+    pair=struct.unpack('>2i',region(c.ram,c.symbols['game'],8))
+    check(set(pair)<=set(installed['pair']),name+': wrong matchup')
+    return dict(label=name,site=site,biome=biome,sky=rec[7],captions=c.captions(),installed=installed,
                 table=parity,tracks=phases,active=active,commands=len(commands),
                 veils=len(veils),visible_ground=hits,stream_ticks=c.integer('streamAge'))
 
@@ -266,6 +274,49 @@ def worlds(run,symbols,files):
     return rows
 
 
+def brief(run,symbols,files):
+    rows=[]
+    for name,screen in (('title',0),('fleet',1),('prism',13),('denied',13),
+            ('cancel',13),('free-back',1),('chart',2),('return-early',2),
+            ('orbit',14),('return-late',2),('brief',6),('manual',6),
+            ('quiet',6),('speech',6),('docked',2),('orbit-same',14),
+            ('return-prefetch',2),('repeat-lock',14),('final-approach',14),
+            ('again',6),('field',8)):
+        c=Capture(run/(name+'.mc0'),symbols)
+        c.require(screen=screen,race=0,node=0)
+        row=dict(name=name,screen=screen,captions=c.captions(),tick=c.integer('travel'))
+        if screen in (1,2,13):
+            c.require(active=0,pending=-1)
+            check(c.reg(0x110)&0x43==0 and c.reg(0x88)==c.reg(0x8c)==1 and
+                  c.reg(0x80)==c.reg(0x84)==c.reg(0x8a)==c.reg(0x8e)==0,
+                  name+': return retained lens or tint')
+        if name in ('return-early','return-prefetch'):
+            c.require(loaded=-1)
+        if name in ('orbit-same','repeat-lock','final-approach'):
+            c.require(dock=0,active=1,poses=65535,armed=1)
+            # Retired frames are now allowed to contain incoming actors.
+            # The selected frame and the next frames must remain intact.
+            first=max(0,(c.integer('travel')-82)//6 - 1)
+            data=files['OBJECTS.BIN'][HEADER+POSE*first:RECORD]
+            check(big(c.v1['VRAM'][0x11000+first*POSE:0x51000])==data,name+': live orbit overwritten')
+            check(big(c.v1['VRAM'][0x51000:0x52ba0])==files['OBJECTS.BIN'][544:7616],
+                  name+': damaged sky')
+            row.update(first_protected=first,read=c.integer('streamAge'))
+        if name=='orbit-same':
+            c.require(returnPage=1,loaded=-1,pending=0)
+        if name=='final-approach':
+            c.require(returnPage=2,loaded=0,pending=-1)
+            c.resident(files['FIELDS.BIN'][:RECORD])
+        if screen==6:
+            c.require(dock=0,manual=int(name=='manual'),loaded=0)
+            book=region(c.ram,c.symbols['logbook'],10)
+            check(bool(book[6]&1)==(name=='quiet'),name+': wrong guidance mode')
+        if name=='field':
+            row['landing']=field_check(c,0,files)
+        rows.append(row)
+    return rows
+
+
 def menu(run,symbols,files):
     rows=[]
     for name,screen,race,index in (
@@ -294,7 +345,7 @@ def menu(run,symbols,files):
     return rows
 
 
-CHECKS={'fields':fields,'wings':wings,'orbits':orbits,'worlds':worlds,'menu':menu}
+CHECKS={'brief':brief,'fields':fields,'wings':wings,'orbits':orbits,'worlds':worlds,'menu':menu}
 
 
 def main():

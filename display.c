@@ -212,6 +212,20 @@ static void holdPicture(void) {
     int sx=terrain?displayedScroll.u:0, sy=terrain?displayedScroll.v:0;
     slScrWindowModeNbg0(0);
     slScrPosNbg0(0,0);
+    if (lensCovered()) {
+        /* Keep an opaque, black B0 through the complete A0 mode switch.
+           A color offset by itself may unlatch mid-transfer on a VBlank.
+           Clear both the film and the old lettering in one word pass. */
+        volatile Uint32 *cover=(volatile Uint32 *)VDP2_VRAM_B0;
+        for (int y=0;y<224;y++) {
+            for (int i=0;i<160;i++) cover[i]=0x80008000u;
+            cover+=256;
+        }
+        applyMenuAlpha(0);
+        slPriorityNbg0(7);
+        slSynch();
+        return;
+    }
     slPriorityNbg0(2);   /* fill below the retiring VDP1 actors */
     slSynch();
     for (int y=0;y<224;y++) {
@@ -246,7 +260,9 @@ static void holdPicture(void) {
     slSynch();   /* B0 is opaque before the first write to A0 */
 }
 static void installArt(int id,int land) {
-    slColOffsetOff(SPRON);
+    /* The final approach fade owns the lettering and the planet. Release
+       both with the latched reveal so the next HUD inherits no tint. */
+    slColOffsetOff(NBG0ON|SPRON);
     slZoomNbg1(65536,65536);
     slLineScrollModeNbg1(0);
     slScrPosNbg1(0,0);
@@ -306,6 +322,7 @@ void art(int id) {
     installArt(id,land);
 
     if (!boot) {
+        if (land) slSynch();  /* let the camera and line table latch under the cover */
         slPriorityNbg0(0);  /* atomically uncover the complete incoming A0 */
         slSynch();
         revealHud=1;
@@ -555,7 +572,6 @@ static void pilotPalettes(int race) {
 }
 static const unsigned char *activeCuts;
 static int studyTurn=-1;
-void releaseFieldSheets(void) { activeCuts=0; }
 static const Uint16 *loadTurn(int turn,int words) {
     if (studyTurn!=turn) {
         const Uint32 *dir=(const Uint32 *)BEARING_DATA;
@@ -564,48 +580,84 @@ static const Uint16 *loadTurn(int turn,int words) {
     }
     return turnScratch;
 }
+/* A partially installed bank is never exposed to the actors. During
+   flight, transfer one bearing per frame into retired texture space.
+   Synchronous entry (including checkpoint restore) fills any holes. */
+static unsigned char staged[BEARINGS];
+static const unsigned char *stageCuts;
+void releaseFieldSheets(void) { activeCuts=stageCuts=0; }
+
+static const unsigned char *chooseCuts(int a,int b) {
+    int pair=(a==2 || b==2)?((a==1 || b==1)?2:1):0;
+    const unsigned char *cuts=fieldCuts+pair*BEARINGS*8;
+    if (cuts!=stageCuts) {
+        for (int k=0;k<BEARINGS;k++) staged[k]=0;
+        stageCuts=cuts; activeCuts=0;
+    }
+    return cuts;
+}
+static void fillBearing(const unsigned char *cut,int k) {
+    volatile Uint16 *v;
+    int turn=k-CHASSIS_COUNT;
+    int id=turn>=0?turn/4:k;
+    const Uint16 *record=(const Uint16 *)((const unsigned char *)wingFrames+wingFrames[id]);
+    int stride=fieldUnits(cut,6)*8, rowWords=cut[2]/4;
+    v=(volatile Uint16 *)(SpriteVRAM+CHASSIS_VRAM+fieldUnits(cut,4)*8);
+    for (int i=0;i<16;i++) *v++=record[i];
+    if (turn>=0) {
+        int words=rowWords*cut[3];
+        const Uint16 *src=loadTurn(turn,words);
+        for (int pose=0;pose<FIELD_POSES;pose++) {
+            for (int i=0;i<words;i++) *v++=*src++;
+            for (int i=words;i<stride/2;i++) *v++=0;
+        }
+        return;
+    }
+    Uint16 *idle=celScratch+FRAME_BYTES/2;
+    expandField(record,0,idle);
+    for (int pose=0;pose<FIELD_POSES;pose++) {
+        const Uint16 *frame=idle;
+        if (pose) {
+            expandField(record,pose,celScratch);
+            frame=celScratch;
+        }
+        frame+=cut[1]*12+cut[0]/4;
+        for (int y=0;y<cut[3];y++,frame+=12)
+            for (int x=0;x<rowWords;x++) *v++=frame[x];
+        for (int i=rowWords*cut[3];i<stride/2;i++) *v++=0;
+    }
+}
+void stageUnits(int a,int b,int first,int past) {
+    const unsigned char *cuts=chooseCuts(a,b);
+    for (int k=0;k<BEARINGS;k++) {
+        const unsigned char *cut=cuts+8*k;
+        if (staged[k] || !cut[2]) continue;
+        if (past) {
+            /* The local globe owns [first,past), or the lens owns the
+               current, previous and all future poses. Both use the sky. */
+            int start=CHASSIS_VRAM+8*fieldUnits(cut,4);
+            int end=start+32+FIELD_POSES*8*fieldUnits(cut,6);
+            if ((start<past && end>first) || (start<LENS_END && end>LENS_SKY)) continue;
+        }
+        fillBearing(cut,k);
+        staged[k]=1;
+        return;
+    }
+}
 void paintUnits(void) {
     fieldFurniture();
     effectsInit();
-    int a=game.race[0],b=game.race[1];
-    int pair=(a==2 || b==2)?((a==1 || b==1)?2:1):0;
-    const unsigned char *cuts=fieldCuts+pair*(BEARINGS)*8;
+    int a=game.race[0];
+    const unsigned char *cuts=chooseCuts(a,game.race[1]);
     if (game.mission==-1) pilotPalettes(a);
     if (activeCuts==cuts) return;
-    activeCuts=cuts;
-    volatile Uint16 *v;
     for (int k=0;k<BEARINGS;k++) {
         const unsigned char *cut=cuts+8*k;
-        if (!cut[2]) continue;
-        int turn=k-CHASSIS_COUNT;
-        int id=turn>=0?turn/4:k;
-        const Uint16 *record=(const Uint16 *)((const unsigned char *)wingFrames+wingFrames[id]);
-        int stride=fieldUnits(cut,6)*8, rowWords=cut[2]/4;
-        v=(volatile Uint16 *)(SpriteVRAM+CHASSIS_VRAM+fieldUnits(cut,4)*8);
-        for (int i=0;i<16;i++) *v++=record[i];
-        if (turn>=0) {
-            int words=rowWords*cut[3];
-            const Uint16 *src=loadTurn(turn,words);
-            for (int pose=0;pose<FIELD_POSES;pose++) {
-                for (int i=0;i<words;i++) *v++=*src++;
-                for (int i=words;i<stride/2;i++) *v++=0;
-            }
-            continue;
-        }
-        Uint16 *idle=celScratch+FRAME_BYTES/2;
-        expandField(record,0,idle);
-        for (int pose=0;pose<FIELD_POSES;pose++) {
-            const Uint16 *frame=idle;
-            if (pose) {
-                expandField(record,pose,celScratch);
-                frame=celScratch;
-            }
-            frame+=cut[1]*12+cut[0]/4;
-            for (int y=0;y<cut[3];y++,frame+=12)
-                for (int x=0;x<rowWords;x++) *v++=frame[x];
-            for (int i=rowWords*cut[3];i<stride/2;i++) *v++=0;
-        }
+        if (!cut[2] || staged[k]) continue;
+        fillBearing(cut,k);
+        staged[k]=1;
     }
+    activeCuts=cuts;
 }
 /* Sort world footprints, not view-relative quotients. Panning must never
    change the order of two stationary actors which overlap on screen. */

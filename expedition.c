@@ -105,22 +105,29 @@ int expeditionInput(Uint16 down,Uint16 press) {
     }
     return 0;
 }
-static void catalog(void) {
+static void catalog(unsigned frame) {
     const Dispatch *op=&orders[fleet][chapter]; int rank=expeditionRank(fleet);
-    box(7,4,306,28); cockpitSeal(15,9); label(44,4,173,28,UI_TITLE,"Prism Front"); label(219,6,83,24,UI_LABEL,"EXPEDITIONS");
-    routeChart(fleet,chapter);
-    box(7,89,306,131);
+    registryPlate(0,28);
+    cockpitSeal(10,5);
+    text(35,9,139,UI_TITLE,"Prism Front");
+    uiText(176,10,133,UI_LABEL,UI_RIGHT,locales[(fleet+chapter)%3]);
+    routeChart(fleet,chapter,frame);
+    registryPlate(108,116);
     for (int i=0;i<3;i++) {
-        int x=17+i*96;
-        cockpitKey(x,96,90,15,i>rank?"Locked":orders[fleet][i].type);
-        if (i==chapter) cockpitFocus(x,96,90,15);
+        int x=10+i*101;
+        cockpitChoice(x,113,98,15,i>rank?"Locked":orders[fleet][i].type,i==chapter);
+        if (i==chapter) cockpitFocus(x,113,98,15);
     }
-    text(18,119,196,UI_TITLE,op->call); uiText(215,121,87,UI_LABEL,UI_RIGHT,chapter<rank?"CLEARED":op->type);
-    text(18,137,284,UI_BODY,op->signal);
-    text(18,153,284,UI_BODY,op->task);
-    text(18,170,284,UI_VALUE,notice?notice:boon[chapter]);
-    text(18,185,284,UI_HINT,"D-pad helm   B change lead   C plot through pass");
-    cockpitKey(18,199,90,16,"D-pad / Scan"); cockpitKey(115,199,90,16,"A / Deploy"); cockpitKey(212,199,90,16,"B / Return");
+    text(12,133,190,UI_TITLE,op->call);
+    uiText(204,134,104,chapter>rank?UI_HOT:UI_LABEL,UI_RIGHT,
+           chapter<rank?"CLEARED":chapter>rank?"LOCKED":op->type);
+    text(12,147,296,UI_HINT,op->signal);
+    text(12,159,296,UI_BODY,op->task);
+    text(12,172,296,notice?UI_HOT:UI_LABEL,notice?notice:boon[chapter]);
+    text(12,185,296,UI_HINT,"D-pad helm     B change lead     C plot through pass");
+    cockpitKey(10,199,96,17,"D-pad Scan");
+    cockpitChoice(111,199,98,17,chapter>rank?"Locked":"A Deploy",chapter<=rank);
+    cockpitKey(214,199,96,17,"B Back");
 }
 static void telemetry(void) {
     Vehicle *v=&game.field[0][tac.lead]; int stage=tac.stage;
@@ -150,26 +157,39 @@ void expeditionDraw(unsigned frame) {
     if (mode!=SUSPENDED) fieldFrame=frame;
     backdropMotion(fieldFrame);
     if (mode==APPROACH) {
+        localStage(fleet,(fleet+1+chapter%2)%3);
         localDraw(frame,orders[fleet][chapter].call,orders[fleet][chapter].signal);
         return;
     }
-    if (mode==DESK) { fleetShip(fleet,frame-berthStart); catalog(); return; }
+    if (mode==DESK) { catalog(frame-berthStart); return; }
     arena(fieldFrame);
     effectsDraw(mode!=SUSPENDED);
     if (mode==LIVE) { telemetry(); return; }
     if (mode==DEBRIEF && reveal>0) { reveal--; return; }
-    box(12,60,296,108); cockpitSeal(22,69);
+    const Dispatch *op=&orders[fleet][chapter];
+    registryPlate(0,28);
+    cockpitSeal(10,5);
+    text(35,9,169,UI_TITLE,op->call);
+    uiText(206,10,102,UI_LABEL,UI_RIGHT,locales[game.locale]);
+    registryPlate(116,108);
+    pilotPortrait(fleet,10,125);
     if (mode==SUSPENDED) {
-        label(48,65,248,24,UI_TITLE,"Holding position");
-        text(24,101,272,UI_BODY,"Return to the desk to abandon this run.");
-        text(24,120,272,UI_HINT,"Your battle checkpoint will not change.");
-        cockpitKey(26,140,128,18,"Start / Resume"); cockpitKey(164,140,128,18,"B / Abort"); return;
+        text(71,126,237,UI_TITLE,"Holding position");
+        text(71,143,237,UI_BODY,"Go back to abandon this sortie.");
+        text(71,159,237,UI_HINT,"Your battle checkpoint will stay intact.");
+        text(71,177,237,UI_LABEL,skill[fleet]);
+        cockpitChoice(10,199,148,17,"Start Resume",1);
+        cockpitKey(162,199,148,17,"B Abort sortie");
+        return;
     }
-    label(48,65,248,24,UI_TITLE,result>0?"Signal recovered":"Signal lost");
-    text(24,96,272,UI_BODY,result>0?orders[fleet][chapter].payoff:
+    text(71,125,155,UI_TITLE,result>0?"Signal recovered":"Signal lost");
+    uiText(229,126,79,UI_LABEL,UI_RIGHT,op->type);
+    text(71,142,237,UI_BODY,result>0?op->payoff:
          !fleet && chapter==1?"The hauler did not reach safe harbor.":
          fleet==1 && !chapter?"One voice cannot hold the chorus.":"The wing went dark before extraction.");
-    text(24,112,272,UI_VALUE,result>0?(chapter==2?aceName[fleet]:boon[chapter]):"Switch lead or use your wing ability.");
-    text(24,126,272,UI_HINT,notice?notice:result>0?"Wing record saved":"Reinforcements await your command.");
-    cockpitKey(29,145,262,16,result<0?"A / Retry     Start / Flight desk":notice?"A / Retry save     Start / Flight desk":"Start / Flight desk");
+    text(71,160,237,UI_VALUE,result>0?(chapter==2?aceName[fleet]:boon[chapter]):"Switch lead or use your wing ability.");
+    text(71,177,237,notice?UI_ALERT:UI_LABEL,
+         notice?notice:result>0?"Wing record saved":"Reinforcements await your command.");
+    cockpitChoice(10,199,300,17,result<0?"A Retry      Start Flight desk":
+                  notice?"A Retry save      Start Flight desk":"Start   Flight desk",1);
 }

@@ -35,7 +35,10 @@ def wall_model(dll, race):
     dll.phaseMap(race,bitmap.ctypes.data_as(ptr))
     grids = [np.mgrid[a:b:3,c:d:3] for a,b in ((36,67),(136,172)) for c,d in ((6,55),(267,313))]
     y,x = (np.concatenate([g[i].ravel() for g in grids]) for i in (0,1))
-    index = (bitmap[y,x//2]&255).astype(np.uint8)  # each word repeats a pair of 8bpp pixels
+    # Native Solstice rays sample independent even / odd pixels. The
+    # host array stores SH-2 words whose most significant pixel is left.
+    pair=bitmap[y,x//2]
+    index=np.where(x&1,pair&255,pair>>8).astype(np.uint8)
     colors = np.empty(256,np.uint16)
     lookup = {}
     for tick in range(112):

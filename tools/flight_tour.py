@@ -16,7 +16,8 @@ def tour(fleets):
             key('RIGHT'); race=(race+1)%3
         key('Y',650); steps.append(dict(wait_ms=500,capture=f'r{r}-desk'))
         for c in range(3):
-            key('A',850)
+            steps.append(dict(wait_ms=800,capture=f'r{r}-c{c}-desk',state=f'r{r}-c{c}-desk'))
+            key('A',350)
             steps.append(dict(wait_ms=1050,capture=f'r{r}-c{c}-world',state=f'r{r}-c{c}-world'))
             steps.append(dict(wait_ms=2300,capture=f'r{r}-c{c}-field',state=f'r{r}-c{c}-field'))
             steps.append(dict(fly=f'r{r}-c{c}'))

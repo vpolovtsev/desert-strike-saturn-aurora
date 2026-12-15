@@ -401,16 +401,22 @@ static void control(Uint16 down, Uint16 press) {
         int ready=lensReady();
         if (press&PER_DGT_ST) skipSurvey=1;
         if (press&PER_DGT_TB) skipSurvey=-1;
-        if (ready && scorePending) {
-            musicPlay(0);
-            scorePending=0;
-        }
-        if (ready && skipSurvey<0) {
+        if (skipSurvey<0) {
             lensCancel();
             chart(0);
-        } else if (ready<0 || (ready>0 && (skipSurvey || travel>=LENS_DURATION-1)))
+            return;
+        }
+        int revisit=dock==node;
+        int surface=ready>0 && revisit ? lensRevisit(race*PORTS+node) : 1;
+        if (revisit && ready>0) lensStage(race,defenderFor(race,node),travel);
+        if (ready && scorePending) {
+            if (!revisit) musicPlay(0);
+            scorePending=0;
+        }
+        if (ready<0 || (ready>0 && surface && (skipSurvey || travel>=LENS_DURATION-1)))
             afterSurvey();
-        else if (travel<LENS_LOCK-1 || ready>0) {
+        else if ((travel<LENS_LOCK-1 || ready>0) &&
+                 (surface || travel<LENS_LOCK+72)) {
             if (++travel==LENS_LOCK) playFx(SFX_ASCENT);
         }
     } else if (screen == BRIDGE) {
@@ -418,6 +424,7 @@ static void control(Uint16 down, Uint16 press) {
         else if (++travel>=BRIDGE_FRAMES) beginFlight();
         else if (travel==115) playFx(SFX_JUMP);
     } else if (screen == FLIGHT) {
+        if (travel>3) stageUnits(race,defenderFor(race,node),0,0);
         if (scorePending && pageTick()>0) {
             musicPlay(node==BLACK_IRIS?6:1+race);
             scorePending=0;
@@ -818,32 +825,46 @@ static void navigation(void) {
     cockpitKey(243,199,68,17,"B Fleet");
 }
 static void transmission(void) {
-    int t=theaterFor(race,node);
-    mast(manual?"Field manual":dispatches[race][node].call,manual?"SIGNAL CHANNEL":"DISPATCH");
+    static const char *const light[]={"DAYLIGHT","SUNRISE","RAINFALL","DUSK","MOONLIGHT","ECLIPSE"};
+    int t=theaterFor(race,node),guide=guidance(race);
+    registryPlate(0,28);
+    cockpitSeal(10,5);
+    left(35,9,161,UI_TITLE,manual?"Field manual":dispatches[race][node].call);
+    right(198,10,111,UI_LABEL,locales[t]);
     if (manual) {
-        box(12,42,296,176);
-        static const char *const guide[]={
-            "D-pad selects a deployment cell. A hires a unit.",
-            "B changes chassis. Z picks up, moves or swaps.",
-            "Start launches. Units return next wave.",
-            "Breach in order: sentry, battery, then core.",
-            "X opens Base Works for defenses and fleet upgrades.",
-            "C opens the armory for specialists and refits.",
-            "Hold the midfield relay alone for 2 requisition."};
-        for (int i=0;i<7;i++) left(24,52+i*15,272,UI_BODY,guide[i]);
-        left(24,163,272,UI_LABEL,terrainNote[t]);
-        actions(194,"C / Briefing","A / Deploy","X / Mute");
+        static const char *const key[]={"D-pad","A / B","Z","Start","X / C","Breach","Uplink"};
+        static const char *const guideText[]={
+            "Move between deployment cells.",
+            "Hire the selected unit / change chassis.",
+            "Pick up a unit, then place it or swap.",
+            "Launch. Units return next wave.",
+            "Open Base Works / visit the armory.",
+            "Take the sentry, battery and core in order.",
+            "Hold the relay alone for 2 requisition."};
+        registryPlate(59,165);
+        for (int i=0;i<7;i++) {
+            left(12,70+i*15,47,UI_LABEL,key[i]);
+            left(63,70+i*15,245,UI_BODY,guideText[i]);
+        }
+        left(12,180,47,UI_HOT,"Terrain");
+        left(63,180,245,UI_BODY,terrainNote[t]);
+        cockpitKey(10,199,92,17,"C Briefing");
+        cockpitChoice(108,199,102,17,"A Deploy",1);
+        cockpitKey(216,199,94,17,"X Mute");
     } else {
-        box(7,93,306,127);
-        left(18,102,120,UI_LABEL,"OPERATION");
-        right(141,102,161,UI_VALUE,locales[t]);
-        left(18,117,283,UI_BODY,objective[node]);
-        left(18,130,283,UI_HINT,terrainNote[t]);
-        left(18,147,281,UI_LABEL,captain[race]);
-        left(18,159,282,UI_BODY,dispatches[race][node].dispatch);
-        left(18,171,282,UI_BODY,guidance(race)?dispatches[race][node].reply:"");
-        left(18,188,282,UI_HINT,*message?message:guidance(race)?"X mute guidance     C field manual":"X enable guidance");
-        actions(198,"A / Deploy","B / Return to orbit",0);
+        registryPlate(116,108);
+        pilotPortrait(race,10,125);
+        left(71,125,157,UI_LABEL,captain[race]);
+        right(230,125,79,UI_HOT,light[FIELD_DATA[7]]);
+        left(71,137,238,UI_BODY,dispatches[race][node].dispatch);
+        left(71,149,238,UI_HINT,guide?dispatches[race][node].reply:terrainNote[t]);
+        left(71,166,238,UI_TITLE,objective[node]);
+        left(71,181,238,UI_HINT,*message?message:guide?terrainNote[t]:"Guidance muted");
+        cockpitChoice(10,199,77,17,"A Deploy",1);
+        cockpitKey(91,199,68,17,"B Orbit");
+        cockpitKey(163,199,73,17,guide?"C Manual":"X Guide");
+        if (guide) cockpitKey(240,199,70,17,"X Mute");
+        else right(239,203,71,UI_HINT,"Guide off");
     }
 }
 static void armory(void) {
@@ -977,9 +998,20 @@ static void flightDeck(void) {
     static const char *const heading[][3]={{"BAY 07","CATAPULT","FLYBY"},
         {"VOTIVE GATE","ASCENSION","FLYBY"},{"BROOD THROAT","EXHALATION","FLYBY"}};
     static const char *const call[][3]={
-        {"Dock control / Magnetic jaws released","Engines lit / Runway clear","Carrier astern / Survey vector set"},
-        {"First bell / The Votive Gate awakens","The crown parts / Ascend in procession","The Hours turn / Go in grace"},
-        {"The ribs open / A new voice stirs","Breathe out / The clutch takes flight","Mother listens / The brood answers"}};
+        {"Clamps free.","Light the drive.","Wayline, we have the signal."},
+        {"First bell.","The gates part.","May the Hours guide us home."},
+        {"A breath.","Wings, unfold.","Mother, can you hear us?"}};
+    static const char *const ending[][2]={
+        {"The ring is breaking.","Eleven windows. Count them."},
+        {"The crown is gone.","The choir sings for itself."},
+        {"The dark is opening.","I hear the small ones."}};
+    if (reel) {
+        int glow=travel<73?travel-43:103-travel;
+        glow=bound(glow,0,30);
+        slColOffsetAUse(NBG1ON);
+        slColOffsetA(glow*2,glow+(glow>>1),glow);
+        slColOffsetOn(NBG1ON);
+    }
     int beat=travel<SORTIE_RELEASE?0:travel<SORTIE_CLEAR?1:2;
     cinematic(race,reel,(unsigned)travel);
     filmMatte(travel,reel?CINE_FRAMES:SORTIE_FRAMES);
@@ -987,15 +1019,39 @@ static void flightDeck(void) {
     right(205,7,103,UI_LABEL,reel?(travel<65?"COLLAPSE":"EXTRACTION"):heading[race][beat]);
     left(12,191,192,UI_LABEL,fleetName[race]);
     right(217,191,91,UI_HINT,"Start Skip");
-    left(12,206,296,UI_BODY,reel?(travel<65?"The ring is coming apart. Hold your heading.":
-         "We are clear. All signals restored."):call[race][beat]);
+    left(12,206,296,UI_BODY,reel?ending[race][travel>=65]:call[race][beat]);
 }
 static void bridgeDeck(void) {
-    static const char *const calls[3][3]={
-        {"Helm / Set the jump vector","Drive / Coils charging","Ignition / All stations hold"},
-        {"Helm / Align the votive","Drive / Crown attuning","Ignition / The gate answers"},
-        {"Helm / Find the living seam","Drive / The chorus gathers","Ignition / Breathe together"}};
-    int beat=travel<50?0:travel<115?1:2;
+    /* The navigator at the right window speaks first. The pilot at
+       the left answers before the drive blooms over both figures. */
+    static const char *const navigator[3]={"Chief Vale","The Custodian","Little Tide"};
+    static const char *const calls[3][PORTS][2]={
+        {{"One window lit.","We owe them ten."},
+         {"Tanker on fumes.","Give them our berth."},
+         {"Who owns this band?","Everyone does."},
+         {"I hear a beacon.","Bring them home."},
+         {"Five tides, Sen.","We only need four."},
+         {"Two suns?","Check the shadows."},
+         {"Convoy at the net.","Make a gap."},
+         {"Sen, it blinked.","Take us inside."}},
+        {{"The glass remembers.","Let it sing."},
+         {"They call us thieves.","Hear them out."},
+         {"Who takes the throne?","Leave it empty."},
+         {"Pilgrims below.","Hold the light."},
+         {"One bell left.","Ring it twice."},
+         {"A forbidden chord.","Sing it with me."},
+         {"I see the children.","Open every door."},
+         {"He wears your crown.","Let him keep it."}},
+        {{"Where are the small?","Listen beneath us."},
+         {"The ice breathes.","Breathe with it."},
+         {"It knows our song.","Change the key."},
+         {"The eggs are cold.","Surround them."},
+         {"One seed remains.","Give it room."},
+         {"I hear two.","Answer them both."},
+         {"The banks are dry.","Bring the tide."},
+         {"Will it swallow us?","We will sing inside."}}
+    };
+    int beat=travel>=74;
     int lift=travel<32?travel:32;
     int shrink=travel<94?0:travel-94;
     if (shrink<24) lensCabin((38+lift*2)*(24-shrink)/24,travel*15/118);
@@ -1007,9 +1063,11 @@ static void bridgeDeck(void) {
     filmMatte(travel,BRIDGE_FRAMES);
     left(12,6,191,UI_TITLE,fleetName[race]);
     right(205,7,103,UI_LABEL,"BRIDGE");
-    left(12,191,192,UI_LABEL,captain[race]);
+    left(12,191,192,UI_LABEL,beat?captain[race]:navigator[race]);
     right(217,191,91,UI_HINT,"Start Skip");
-    left(12,206,296,UI_BODY,calls[race][beat]);
+    left(12,206,296,UI_BODY,calls[race][node][beat]);
+    /* Underline the active side of the window. */
+    signalBars(beat?12:275,travel);
 }
 static void drawReveal(void) {
     static int active;
@@ -1038,6 +1096,7 @@ static void draw(void) {
         break;
     case FLEET: registry();break;
     case PLANETFALL:
+        localStage(race,skirmish==2?rival:locale);
         localDraw(frame,skirmish==2?"Stormfront":"Free Skirmish",terrainNote[locale]);
         break;
     case SURVEY:
@@ -1081,35 +1140,43 @@ static void draw(void) {
     case RESULT: {
         arena(frame); effectsDraw(1);
         if (frame-resultStart<24) break;
-        int win=outcome()==1;
-        box(14,54,292,121);cockpitSeal(25,62);
-        uiCaption(47,60,249,21,UI_TITLE,win?"Operation complete":outcome()==2?"Mutual destruction":"Operation lost");
-        left(26,85,268,UI_LABEL,skirmish?locales[locale]:dispatches[race][node].call);
-        left(26,99,268,UI_BODY,win&&!skirmish?dispatches[race][node].debrief:outcome()==2?"Neither side controls the field.":
-             skirmish==2 && game.seals[win?0:1]>STORM_GOAL?
+        int storm=skirmish==2,win=outcome()==1,draw=outcome()==2;
+        registryPlate(0,28);
+        cockpitSeal(10,5);
+        left(35,9,164,UI_TITLE,skirmish?locales[locale]:dispatches[race][node].call);
+        right(201,10,73,UI_LABEL,"WAVE");
+        uiNumber(277,10,31,game.wave,UI_VALUE);
+        registryPlate(116,108);
+        pilotPortrait(race,10,125);
+        left(71,125,167,UI_TITLE,win?"Operation complete":draw?"Mutual destruction":"Operation lost");
+        right(240,126,69,win?UI_TEAM:draw?UI_HOT:UI_ALERT,win?"VICTORY":draw?"DRAW":"DEFEAT");
+        left(71,141,238,UI_BODY,win&&!skirmish?dispatches[race][node].debrief:
+             draw?"Neither side controls the field.":
+             storm && game.seals[win?0:1]>STORM_GOAL?
              (win?"Three relays secured. The front is yours.":"The enemy secured three relays."):
              win?"Enemy command core destroyed.":"Regroup and revise your formation.");
         if (skirmish) {
-            int storm=skirmish==2;
             int ally=storm?game.seals[0]-1:game.base[0];
             int enemy=storm?game.seals[1]-1:game.base[1];
-            left(26,119,55,UI_TEAM,storm?"ALLY LOCKS":"ALLY CORE");
-            uiNumber(82,119,19,ally>0?ally:0,UI_VALUE);
-            left(129,119,30,UI_LABEL,"WAVE"); uiNumber(162,119,23,game.wave,UI_VALUE);
-            left(211,119,64,UI_ALERT,storm?"ENEMY LOCKS":"ENEMY CORE");
-            uiNumber(275,119,19,enemy>0?enemy:0,UI_VALUE);
+            left(71,164,74,UI_TEAM,storm?"ALLY LOCKS":"ALLY CORE");
+            uiNumber(146,164,26,ally>0?ally:0,UI_VALUE);
+            left(205,164,76,UI_ALERT,storm?"ENEMY LOCKS":"ENEMY CORE");
+            uiNumber(282,164,26,enemy>0?enemy:0,UI_VALUE);
             if (storm) for (int i=0;i<STORM_GOAL;i++) {
-                meter(26+26*i,132,23,ally>i,1,RGB(6,31,25));
-                meter(271-26*i,132,23,enemy>i,1,RGB(31,11,7));
+                meter(71+35*i,180,31,ally>i,1,RGB(6,31,25));
+                meter(277-35*i,180,31,enemy>i,1,RGB(31,11,7));
             } else {
-                meter(26,132,75,ally>0?ally:0,24,RGB(6,31,25));
-                meter(219,132,75,enemy>0?enemy:0,24,RGB(31,11,7));
+                meter(71,180,103,ally>0?ally:0,24,RGB(6,31,25));
+                meter(205,180,103,enemy>0?enemy:0,24,RGB(31,11,7));
             }
         } else {
-            left(26,114,268,UI_VALUE,win?reward[node]:"");
-            left(26,133,268,UI_LABEL,message);
+            left(71,161,238,UI_VALUE,win?reward[node]:objective[node]);
+            left(71,179,238,dirtyLog?UI_ALERT:UI_LABEL,message);
         }
-        cockpitKey(46,149,228,19,dirtyLog?"A / Retry save    Start / Return":"Start / Return to orbit");break;
+        cockpitChoice(10,199,300,17,dirtyLog?"A Retry save      Start Return":
+                      skirmish?"Start   Return to fleet":node==BLACK_IRIS && win?
+                      "Start   Begin extraction":"Start   Return to orbit",1);
+        break;
     }
     case WORKS: procurement();break;
     case COMMAND: commands();break;

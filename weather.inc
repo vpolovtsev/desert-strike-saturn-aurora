@@ -19,6 +19,12 @@ static void skyInstall(int b) {
         {RGB(14,27,24),RGB(1,2,7),RGB(11,25,23),RGB(20,14,23),RGB(12,21,24)}
     };
     static const unsigned char weight[]={0,3,1,2,4};
+    const Uint16 *shore=(const Uint16 *)(FIELD_DATA+7488);
+    for (int k=0;k<6;k++) {
+        int address=k<3?PROP_A+k*PROP_BYTES:PROP_B+(k-3)*PROP_BYTES;
+        volatile Uint16 *dst=(volatile Uint16 *)(SpriteVRAM+address);
+        for (int i=0;i<16;i++) *dst++=*shore++;
+    }
     volatile Uint16 *ink=(volatile Uint16 *)VDP2_COLRAM+0x290;
     ink[0]=colors[b][0]; ink[1]=colors[b][1];
     ink[2]=RGB(31,22,6); ink[3]=RGB(5,31,24); ink[4]=RGB(31,7,4);

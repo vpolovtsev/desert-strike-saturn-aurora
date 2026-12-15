@@ -10,10 +10,10 @@
 /* The approach lives entirely in the idle first chassis allocation.
    Transfer a pose at its first use. The next battle invalidates this
    binding and reinstalls the correct matchup, even for the same fleets. */
-enum { LENS_SIDE=128, POSE_BYTES=LENS_SIDE*LENS_SIDE, LANDSCAPE=0x51000,
+enum { LENS_SIDE=128, POSE_BYTES=LENS_SIDE*LENS_SIDE, LANDSCAPE=LENS_SKY,
        NEBULA_BYTES=160*88/2+32, DUSK=LANDSCAPE+NEBULA_BYTES };
 typedef char LensSpace[(CHASSIS_VRAM+16*POSE_BYTES==LANDSCAPE &&
-                        DUSK+15*32<=0x5c380)?1:-1];
+                        DUSK+15*32==LENS_END && LENS_END<=0x5c380)?1:-1];
 /* The title uses the same idle texture window as the orbital camera.
    A small highlight chases through eight indexed stripes. Nothing in the
    lettering is redrawn, and the sky scrolls on its own plane. */
@@ -51,11 +51,13 @@ void logoDraw(unsigned age) {
 }
 static int chartX,chartY,fleet,armed;
 static unsigned poses;
-static int active;
+static int active,covered,returnPage,nextPose;
 int lensActive(void) { return active; }
+int lensCovered(void) { return active && covered; }
 void lensRelease(void) { active=0; }
 void lensCancel(void) {
-    slColOffsetOff(NBG1ON|SPRON);
+    cancelPage();
+    slColOffsetOff(NBG0ON|NBG1ON|SPRON);
     slZoomNbg1(65536,65536);
     slScrPosNbg1(0,0);
     lensRelease();
@@ -64,15 +66,16 @@ void lensBegin(int race,int node) {
     const unsigned char *fix=campaignAtlas(race)+node*4;
     chartX=(fix[0]<<8)|fix[1]; chartY=fix[2];
     poses=0; fleet=race; armed=0; active=1;
+    covered=returnPage=nextPose=0;
     releaseFieldSheets();
     slSpriteType(0);
     slSpriteColMode(SPR_PAL_RGB);
     slPrioritySpr0(4);
     slColOffsetAUse(NBG1ON);
     slColOffsetA(0,0,0);
-    slColOffsetBUse(SPRON);
+    slColOffsetBUse(NBG0ON|SPRON);
     slColOffsetB(0,0,0);
-    slColOffsetOn(NBG1ON|SPRON);
+    slColOffsetOn(NBG0ON|NBG1ON|SPRON);
     requestObject(race,node);
 }
 static void install(unsigned addr,unsigned offset,int bytes) {
@@ -101,6 +104,36 @@ int lensReady(void) {
     return armed;
 }
 
+/* Returning to the current port cuts straight to descent. Cache one
+   pose per presentation in the dormant chassis pages, then give the CD
+   reader the entire remainder of the orbit. Never read a half-written
+   FIELD_DATA page. The camera, nebula and pose bank are self-contained. */
+int lensRevisit(int site) {
+    if (!returnPage) {
+        while (nextPose<16 && (poses&(1u<<nextPose))) nextPose++;
+        if (nextPose<16) {
+            int offset=nextPose*POSE_BYTES;
+            install(CHASSIS_VRAM+offset,FIELD_META+offset,POSE_BYTES);
+            poses|=1u<<nextPose++;
+            if (nextPose<16) return 0;
+        }
+        requestSurface(site);
+        returnPage=1;
+    }
+    if (returnPage==1) {
+        int result=pageTick();
+        if (result) returnPage=result>0?2:-1;
+    }
+    return returnPage!=1;
+}
+void lensStage(int race,int defender,int tick) {
+    /* Retire a pose only after the following pose has completed a
+       presentation. A skip leaves all missing bearings to landing. */
+    if (tick<LENS_LOCK) return;
+    int retired=(tick-LENS_LOCK)/6;
+    int first=CHASSIS_VRAM+(retired>0?(retired-1)*POSE_BYTES:0);
+    stageUnits(race,defender,first,LANDSCAPE);
+}
 static void card(int address,int palette,int mode,int size,int x,int y,int w,int h,int depth) {
     SPRITE s={0};
     s.CTRL=1|0x500;  /* zoom from upper left, XB/YB are lengths */
@@ -176,6 +209,7 @@ void lensDraw(int tick,unsigned frame) {
     int t=tick-LENS_LOCK;
     int shade=ease(t+3,15)>>2;
     int fade=-(ease(t-82,13)>>2);
+    covered=fade<=-249;
     slColOffsetB(fade,fade,fade);
     slColOffsetA(-shade,-shade,-shade);
     if (t<0) {
@@ -245,11 +279,11 @@ void localBegin(int biome,int site) {
     data=solsticeSpace+biome*(NEBULA_BYTES/4);
     for (int i=0;i<NEBULA_BYTES/4;i++) *dst++=*data++;
     fleet=worldBiome=biome;
-    worldTime=worldAction=0;
+    worldTime=worldAction=covered=0;
     active=1;
     slColOffsetAUse(NBG1ON);
-    slColOffsetBUse(SPRON);
-    slColOffsetOn(NBG1ON|SPRON);
+    slColOffsetBUse(NBG0ON|SPRON);
+    slColOffsetOn(NBG0ON|NBG1ON|SPRON);
     requestSurface(site);
     playFx(SFX_JUMP);
 }
@@ -262,9 +296,15 @@ int localTick(unsigned press) {
     if (ready || worldTime<58) ++worldTime;
     return 0;
 }
+void localStage(int a,int b) {
+    if (worldTime>=4) stageUnits(a,b,WORLD_VRAM,
+        WORLD_VRAM+WORLD_TEX_BYTES+2*WORLD_TILE_COUNT*8);
+}
 void localDraw(unsigned frame,const char *operation,const char *description) {
     int dive=ease(worldTime-76,15);
     int shade=96+(ease(worldTime,13)>>3);
+    covered=dive>=996;
+    if (covered) shade=255;
     slColOffsetA(-shade,-shade,-shade);
     int fade=-(dive>>2);
     slColOffsetB(fade,fade,fade);

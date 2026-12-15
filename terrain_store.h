@@ -19,6 +19,7 @@ enum { FIELD_BASE=0x00280000, FIELD_SECTORS=132, FIELD_SITES=36,
 void requestObject(int race,int port);
 void requestSurface(int site);
 int pageTick(void);
+void cancelPage(void);
 int surfaceLoad(int site,int biome);
 
 /* Big-endian CD directory; each record describes a native 4bpp crop. */

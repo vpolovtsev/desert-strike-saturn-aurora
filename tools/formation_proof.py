@@ -14,7 +14,7 @@ import sys
 import cv2
 import numpy as np
 
-import groundglass_ground
+from solstice_layout import RECORD as SURFACE
 from lantern_layout import BASE, PAIRS, RECORDS, SLOTS, active_records, turn_bank
 from sortie_proof import POSES, field_bank
 from terrain_proof import native, rgb555
@@ -64,6 +64,16 @@ def read_commands(path):
     return vram, commands
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def source_groups(data):
+    groups=field_bank(data,15)
+    groups.extend(turn_bank(groups))
+    return groups
+
+
 def verify_installed(vram,site=35):
     """Match exactly one resident pair's active crops against source cels."""
     assets = Path(__file__).resolve().parents[1] / 'assets'
@@ -71,8 +81,7 @@ def verify_installed(vram,site=35):
     cuts = (assets / 'field-cuts.bin').read_bytes()
     if len(cuts) != len(PAIRS) * RECORDS * 8:
         raise ValueError('wrong field crop count')
-    groups = field_bank((assets / 'wing-frames.bin').read_bytes(), 15)
-    groups.extend(turn_bank(groups))
+    groups = source_groups((assets / 'wing-frames.bin').read_bytes())
     if len(groups) != RECORDS:
         raise ValueError('wrong installed bearing count')
     matches = []
@@ -119,7 +128,13 @@ def verify_installed(vram,site=35):
     counts['chassis'] = sum(
         32 + struct.unpack_from('>H', cuts, (bank * RECORDS + i) * 8 + 6)[0] * POSES * 8
         for i in active_records(pair))
-    ground = groundglass_ground.installed_bytes((assets / 'groundglass-ground.bin').read_bytes(),site)
+    with (assets/'solstice-fields.bin').open('rb') as bankfile:
+        bankfile.seek(site*SURFACE)
+        ground=bankfile.read(SURFACE)
+    if ground[:5]!=b'SOL1'+bytes((site,)):
+        raise ValueError(f'missing Solstice site {site}')
+    biome=ground[5]
+    weather=(assets/'solstice-air.bin').read_bytes()[9216*biome:9216*(biome+1)]
     def check(address, data, label):
         if memory[address:address + len(data)] != data:
             raise ValueError(f'{label} installation differs at {address:#x}')
@@ -130,7 +145,8 @@ def verify_installed(vram,site=35):
     check(0x76000, ordnance, 'scenery')
     check(0x67000, (assets / 'charge.bin').read_bytes(), 'scenery')
     check(0x74be0, (assets / 'streaks.bin').read_bytes(), 'scenery')
-    check(0x77c20, ground[7200:14400], 'scenery')
+    check(0x680a0, weather[:2048], 'scenery')
+    check(0x77c40, weather[2048:], 'scenery')
     check(0x69a20, (assets / 'specialist-cluts.bin').read_bytes(), 'specialist')
     # Both resident animation slots must be intact authored phases. They need
     # not show the same phase: VDP1 may still be reading the previous page.
@@ -144,7 +160,9 @@ def verify_installed(vram,site=35):
             if not any(memory[start:start+1792]==p.tobytes() for p in packed):
                 raise ValueError(f'foreign landmark phase at {start:#x}')
             counts['scenery']+=1792
-    props = (assets / 'biome-props.bin').read_bytes()
+    props = bytearray((assets / 'biome-props.bin').read_bytes())
+    for i in range(6):
+        props[i*1376:i*1376+32]=ground[7488+32*i:7520+32*i]
     check(0x68a00, props[:len(props)//2], 'scenery')
     check(0x7ee00, props[len(props)//2:], 'scenery')
     return {'pair': list(pair), 'bank': bank,
