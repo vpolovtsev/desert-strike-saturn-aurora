@@ -66,6 +66,21 @@ class Capture:
             value=self.integer(key)
             check(value==expected, f'{self.label}: {key} expected {expected}, got {value}')
 
+    def captions(self):
+        # typography.c, Field is 36 bytes under the SH-2 ABI. A nonzero
+        # ellipsis indicates the entire message did not fit at native size.
+        raw=region(self.ram,self.symbols['boxes'],64*36)
+        total=0
+        for i in range(64):
+            rec=raw[i*36:(i+1)*36]
+            if not rec[34]:
+                continue
+            total+=1
+            x,y,w,h=struct.unpack_from('>4h',rec,8)
+            check(rec[30]==0,f'{self.label}: text clipped at x={x}, y={y}, width={w}')
+        check(0<total<64,self.label+': empty or exhausted caption table')
+        return total
+
     def resident(self, data):
         check(big(self.low[0x80000:0x80000+RECORD])==data,
               f'{self.label}: incomplete low work RAM scene record')
@@ -79,11 +94,13 @@ def orbits(run, symbols, files):
         fleet,port=divmod(i,8)
         label=f'{fleet}-{port}'
         chart=Capture(run/('route-'+label+'.mc0'),symbols)
+        chart.captions()
         chart.require(screen=2,race=fleet,node=port,dock=8,currentArt=15+fleet)
         check(chart.reg(0x88)==chart.reg(0x8c)==1 and
               chart.reg(0x8a)==chart.reg(0x8e)==0 and chart.reg(0x80)==chart.reg(0x84)==0,
               label+': chart scroll or zoom not reset after B')
         c=Capture(run/('orbit-'+label+'.mc0'),symbols)
+        c.captions()
         c.require(screen=14,race=fleet,node=port,dock=8,armed=1,loaded=36+i,pending=-1)
         rec=bank[i*RECORD:(i+1)*RECORD]
         c.resident(rec)
@@ -118,7 +135,75 @@ def orbits(run, symbols, files):
     return rows
 
 
-CHECKS={'orbits':orbits}
+def world_check(c, theater, site, files):
+    c.require(worldBiome=theater,screen=13 if site<33 else 15)
+    bank=files['TERRAIN.BIN'][-3*11040:]
+    record=bank[theater*11040:(theater+1)*11040]
+    vb=c.v1['VRAM']
+    check(big(vb[0x11000:0x13a00])==record[:10752],c.label+': wrong tiles in VDP1')
+    sky=(ROOT/'assets/solstice-space.bin').read_bytes()[7072*theater:7072*(theater+1)]
+    check(big(vb[0x51000:0x52ba0])==sky,c.label+': wrong local sky')
+    check(c.integer('pending')==site or c.integer('loaded')==site,c.label+': wrong local field request')
+    tiles=set()
+    for q in c.commands():
+        if q[0]!=2 or q[2]!=0xcc:
+            continue
+        tile=(q[4]*8-0x11600)//32
+        check(tile not in tiles and 0<=tile<288,c.label+': bad texture code')
+        check(q[5]==0x108 and (q[3]*8-0x11000)//256==record[10752+tile],
+              c.label+': wrong material')
+        check(q[14]*8-8*tile in (0x13a00,0x14300),c.label+': Gouraud overflow')
+        tiles.add(tile)
+    check(100<=len(tiles)<=160,c.label+': missing globe')
+    return dict(label=c.label,site=site,theater=theater,tiles=len(tiles),
+                tick=c.integer('worldTime'),captions=c.captions())
+
+
+def worlds(run,symbols,files):
+    rows=[]
+    for i in range(4):
+        site=33+i if i<3 else 24
+        name=f'world-{i}' if i<3 else 'prism-world'
+        field=f'home-{i}' if i<3 else 'prism-live'
+        c=Capture(run/(name+'.mc0'),symbols)
+        rows.append(world_check(c,i%3,site,files))
+        landing=Capture(run/(field+'.mc0'),symbols)
+        landing.require(screen=8 if i<3 else 13,fieldSite=site,loaded=site,currentArt=1+i%3)
+        rows[-1]['stream_ticks']=landing.integer('streamAge')
+        rows[-1]['landing_captions']=landing.captions()
+        landing.resident(files['FIELDS.BIN'][site*RECORD:(site+1)*RECORD])
+    return rows
+
+
+def menu(run,symbols,files):
+    rows=[]
+    for name,screen,race,index in (
+            ('title',0,0,0),('restore',0,0,0),('free',0,0,1),('storm',0,0,2),('prism',0,0,3),
+            ('prism-vessels',1,0,3),('desk',13,0,3),('prism-back',1,0,3),('title-back',0,0,3),
+            ('campaign',0,0,0),('union',1,0,0),('court',1,1,0),('choir',1,2,0),
+            ('rival',1,2,2),('rival2',1,2,2),('theater',1,2,1),('campaign2',1,2,0),
+            ('chart',2,2,0),('locked',2,2,1),('fleet-back',1,2,0)):
+        c=Capture(run/(name+'.mc0'),symbols)
+        c.require(screen=screen,race=race)
+        if screen==2:
+            c.require(node=index)
+        if screen==1:
+            if index==3: c.require(prismChoice=1)
+            else: c.require(skirmish=index,prismChoice=0)
+        if screen==0:
+            c.require(startMode=index)
+            data=(ROOT/'assets/solstice-type.bin').read_bytes()
+            check(big(c.v1['VRAM'][0x11000:0x15800])==data[512:],name+': logo image')
+            pic=np.frombuffer(data,'u1',offset=512).reshape(96,192)
+            ref=np.frombuffer(data,'>u2',count=256)[pic]&32767
+            view=rgb555(c.shot)[12:108,10:202]
+            visible=np.count_nonzero((view==ref)&(pic>0))
+            check(visible>np.count_nonzero(pic)*.55,name+': unrecognizable wordmark')
+        rows.append(dict(label=name,captions=c.captions()))
+    return rows
+
+
+CHECKS={'orbits':orbits,'worlds':worlds,'menu':menu}
 
 
 def main():

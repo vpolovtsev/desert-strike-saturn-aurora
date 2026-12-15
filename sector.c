@@ -522,7 +522,10 @@ static void linkPorts(int a,int b,int ink,unsigned packet) {
                other open roads readable, without eight competing beacons. */
             int c=ink;
             if (packet && (((packet>>2)-t)&31)<5) c=RGB(31,28,20);
+            int du=(q.v-p.v>24 || q.v-p.v< -24), dv=!du;
+            stroke(x+du,y+dv,u+du,v+dv,RGB(1,1,4),391);
             stroke(x,y,u,v,c,390);
+            if (packet) stroke(x-du,y-dv,u-du,v-dv,c,390);
         }
     }
 }
@@ -537,22 +540,39 @@ static void chartShip(int race,int x,int y,int scale,int yaw,unsigned frame) {
 /* Reject whole short segments at the painted discs and caption bands. */
 static void astrolabeLine(int x,int y,int u,int v,int color) {
     if (x<1 || x>318 || u<1 || u>318 || y<32 || y>149 || v<32 || v>149) return;
-    if (!chartBlocked(x,y,u,v)) stroke(x,y,u,v,color,370);
+    if (!chartBlocked(x,y,u,v)) {
+        int dx=x==u?1:0,dy=1-dx;
+        if (x+dx<=318 && y+dy<=149 && u+dx<=318 && v+dy<=149)
+            stroke(x+dx,y+dy,u+dx,v+dy,RGB(1,1,3),365);
+        stroke(x,y,u,v,color,360);
+    }
 }
 static void astrolabe(int race,int target,unsigned frame) {
     Point p=fix[target];
     int r=radius[target]+5, phase=(int)(frame&255)*32;
     int open=portOpen(race,target);
-    int ink=open?accent[race]:RGB(20,18,20);
-    int light=open?RGB(31,30,22):RGB(22,22,23);
+    static const Uint16 fleetTint[3]={RGB(7,31,30),RGB(31,24,8),RGB(14,31,19)};
+    int ink=open?fleetTint[race]:RGB(31,17,9);
+    int light=open?RGB(31,31,27):RGB(31,26,15);
+    /* Four bright optical arcs breathe out past the silhouette. Each
+       faction retains its own survey jaws, lens points or echo wave. */
+    int reach=r-1+(shipSin(phase*2)>>8);
+    for (int n=0;n<4;n++) for (int i=0;i<4;i++) {
+        int a=n*2048+i*114+phase, b=a+114;
+        astrolabeLine(p.u+(shipSin(a+2048)*reach>>8),p.v+(shipSin(a)*reach>>8),
+                      p.u+(shipSin(b+2048)*reach>>8),p.v+(shipSin(b)*reach>>8),
+                      i==3?light:ink);
+    }
     if (race==0) {
         /* Independent corner jaws and one moving vernier, like the head of
            the tender's optical survey bench. Leave the workpiece exposed. */
-        int h=(r*3)>>2;
+        int h=(r*4)/5;
         for (int sx=-1;sx<=1;sx+=2) for (int sy=-1;sy<=1;sy+=2) {
             int x=p.u+sx*h,y=p.v+sy*h;
-            astrolabeLine(x-sx*5,y,x,y,ink);
-            astrolabeLine(x,y,x,y-sy*5,ink);
+            astrolabeLine(x-sx*7,y,x,y,light);
+            astrolabeLine(x,y,x,y-sy*7,light);
+            astrolabeLine(x-sx*4,y-sy,x-sx,y-sy,ink);
+            astrolabeLine(x-sx,y-sy,x-sx,y-sy*4,ink);
         }
         int x=p.u+(shipSin(phase)*h>>8);
         astrolabeLine(x,p.v-r,x,p.v-r+2,light);
@@ -627,6 +647,18 @@ static void corridorShip(int race,int dock,int target,int travel,unsigned frame)
     launchPlume(&view,race,8+(lift>>5)+(dive>>5),frame);
     drawHull(race,view,frame);
 }
+static void chartLock(Point p,int size,int selected) {
+    /* The same seven-pixel padlock is readable on each of the three
+       palettes. Park it beside the lower limb to leave the centre clear. */
+    int x=p.u+size-3,y=p.v+size-4;
+    int ink=selected?RGB(31,23,10):RGB(19,21,23);
+    for (int j=-2;j<=2;j++) stroke(x-4,y+j,x+4,y+j,RGB(2,2,5),348);
+    stroke(x-2,y-1,x-2,y-4,ink,346);
+    stroke(x+2,y-1,x+2,y-4,ink,346);
+    stroke(x-1,y-5,x+1,y-5,ink,346);
+    for (int j=-1;j<=1;j++) stroke(x-3,y+j,x+3,y+j,ink,346);
+    stroke(x,y,x,y+1,RGB(2,2,5),345);
+}
 void plotRoute(int race,int dock,int target,int travel,unsigned frame) {
     static const unsigned char prev[PORTS]={ANCHORAGE,0,1,0,1,2,5,5};
     chartFixes(race);
@@ -636,9 +668,12 @@ void plotRoute(int race,int dock,int target,int travel,unsigned frame) {
         Point p=fix[i]; int r=radius[i]+2;
         int open=portOpen(race,i), selected=i==target;
         int ink=selected?(open?accent[race]:RGB(16,16,18)):
-                         (open?RGB(12,23,24):RGB(6,9,12));
+                         (open?RGB(12,23,24):RGB(10,12,15));
         linkPorts(prev[i],i,ink,selected && open ? frame+1 : 0);
+        if (!open) chartLock(p,r-2,selected);
         if (logbook.cleared[race]&(1<<i)) {
+            stroke(p.u-3,p.v+r+1,p.u,p.v+r+3,RGB(0,2,3),371);
+            stroke(p.u,p.v+r+3,p.u+5,p.v+r-2,RGB(0,2,3),371);
             stroke(p.u-3,p.v+r,p.u,p.v+r+2,RGB(11,31,22),370);
             stroke(p.u,p.v+r+2,p.u+5,p.v+r-3,RGB(11,31,22),370);
         }
@@ -769,6 +804,7 @@ static void glint(int x,int y,int r,int ink,int depth) {
     stroke(x-r,y,x+r,y,ink,depth);
     if (r>1) stroke(x,y-r+1,x,y+r-1,ink,depth);
 }
+#include "world.inc"
 static void beacon(int x,int y,int z,int reach,int ink) {
     if (z<64 || z>688) return;
     Vertex p=cineProject(cinePoint(x,y,z));
@@ -922,17 +958,29 @@ static void launchCraft(int race,int x,int y,int scale,int yaw,int tilt,int powe
 /* Totality: a real patrol crosses the painted canyon under the eclipse.
    Race and direction change only out of frame; the prompt never moves. */
 void openingPatrol(unsigned tick) {
-    unsigned clock=tick+154, pass=clock>>9, u=clock&511;
+    unsigned clock=tick+155, pass=clock>>9, u=clock&511;
     int race=pass%3, x=(pass&1)?415-(int)u:(int)u-96;
     for (int i=0;i<3;i++) {
         int a=((int)(tick&1023)*8+i*2671)&8191;
         int dx=shipSin(a+2048),dy=shipSin(a);
-        int sx=236+((36*dx+128)>>8), sy=66+((36*dy+128)>>8);
+        int sx=258+((44*dx+128)>>8), sy=64+((44*dy+128)>>8);
         stroke(sx,sy,sx-(dy>>7),sy+(dx>>7),RGB(31,25,16),501);
+        if (!i && (tick&127)<48) {
+            int r=4-(int)((tick&63)/12);
+            glint(sx,sy,r,RGB(31,29,19),500);
+        }
+    }
+    for (int i=0;i<17;i++) {
+        int q=(tick+53*i)&255;
+        if (q>=32) continue;
+        int u=(47*i+71)%310+5,v=(67*i+34)%79+7;
+        if (u>202 && (u-258)*(u-258)+(v-64)*(v-64)<2304) continue;
+        int n=q<16?q:31-q;
+        glint(u,v,n/7,RGB(4+n,5+n,12+n),507);
     }
     if (x < -52 || x > 372) return;
     int bank=shipSin((int)(tick&255)*32), rise=shipSin((int)u*16);
-    int y=122-(x>>5)+(rise>>6), yaw=(pass&1)?4224:96;
+    int y=140-(x>>5)+(rise>>6), yaw=(pass&1)?4224:96;
     hullArtInit();
     /* The rising near nacelle shows the bank from the ground, rather than
        sliding a pre-rendered profile over the matte. */

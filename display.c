@@ -295,7 +295,7 @@ static void installArt(int id,int land) {
     if (id>=ART_BRIDGE) matte(solsticeDecks,4+id-ART_BRIDGE);
     else if (id>=7) matte(solsticeDecks,1+id-7);
     else if (id>=5) matte(orbitalMatte(),id==5?0:3);
-    else { matte(solsticeDecks,0); canyonInstall(); }
+    else { matte(solsticeDecks,0); canyonInstall(); logoInstall(); }
 }
 void art(int id) {
     int land=id>=1 && id<=3, boot=currentArt<0;
@@ -336,7 +336,7 @@ void backdropMotion(unsigned frame) {
         if (phaseTick<=111) ++phaseTick;
         return;
     }
-    atmosphere(currentArt,frame,camera);
+    if (!lensActive()) atmosphere(currentArt,frame,camera);
 }
 void present(void) {
     if (menuAlphaApplied!=menuAlphaWanted) applyMenuAlpha(menuAlphaWanted);

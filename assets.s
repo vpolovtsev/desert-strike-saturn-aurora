@@ -4,6 +4,14 @@
 _solsticeDecks:
     .incbin "assets/solstice-decks.bin"
     .align 2
+    .global _solsticeType
+_solsticeType:
+    .incbin "assets/solstice-type.bin"
+    .align 2
+    .global _solsticeSpace
+_solsticeSpace:
+    .incbin "assets/solstice-space.bin"
+    .align 2
     .global _solsticePilots
 _solsticePilots:
     .incbin "assets/solstice-pilots.bin"

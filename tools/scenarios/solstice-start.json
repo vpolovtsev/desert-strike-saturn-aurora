@@ -1,0 +1,15 @@
+[
+  {"wait_ms":17100,"state":"title","capture":"title"},
+  {"wait_ms":1000,"state":"sweep","capture":"sweep"},
+  {"wait_ms":2500,"state":"open","capture":"open"},
+  {"key":"START"},
+  {"wait_ms":1200,"state":"fleet","capture":"fleet"},
+  {"key":"START"},
+  {"wait_ms":950,"state":"chart","capture":"chart"},
+  {"key":"A"},
+  {"wait_ms":350,"key":"START"},
+  {"fly":"arrival"},
+  {"wait_ms":850,"state":"brief","capture":"brief"},
+  {"key":"A"},
+  {"wait_ms":900,"state":"deploy","capture":"deploy"}
+]

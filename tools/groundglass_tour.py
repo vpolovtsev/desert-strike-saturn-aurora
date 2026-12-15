@@ -35,7 +35,7 @@ def require(condition, message):
 
 
 def scenario(expeditions=False):
-    steps = [{'wait_ms': 14000, 'key': 'START'}]
+    steps = [{'wait_ms': 18000, 'key': 'START'}]
     def key(name, delay=180):
         steps.append({'wait_ms': delay, 'key': name})
     for fleet in range(3):
@@ -58,7 +58,7 @@ def scenario(expeditions=False):
             key('RIGHT',950); key('Y',950)
             for chapter in range(3):
                 if chapter!=2: key('RIGHT' if chapter==0 else 'LEFT')
-                key('A',500); key('C',750)
+                key('A',500); key('C',3400)
                 steps.append({'key':'FAST','hold_ms':600})
                 label=f'r{fleet}-c{chapter}-field'
                 steps.append({'state':label,'capture':label})

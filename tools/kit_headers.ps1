@@ -15,8 +15,10 @@ if($atlas.Length -lt (12+3*(36+512+1)) -or $atlas.Length -gt 0x3e000) {
     throw 'Campaign atlas outside the low-RAM reservation'
 }
 $orbit=[IO.File]::ReadAllBytes('assets/solstice-orbit.bin')
-$resident=[byte[]]($atlas+$orbit)
-if(($atlas.Length -band 3) -ne 0 -or $resident.Length -gt 0x3e000) { throw 'Atlas and orbit bank placement' }
+$worlds=[IO.File]::ReadAllBytes('assets/solstice-worlds.bin')
+if($worlds.Length -ne 3*11040) { throw 'Missing deployment world texture' }
+$resident=[byte[]]($atlas+$orbit+$worlds)
+if(($atlas.Length -band 3) -ne 0 -or $resident.Length -gt 0x3e000) { throw 'Atlas, orbit and quick deployment bank placement' }
 [IO.File]::WriteAllBytes('build/disc/TERRAIN.BIN',$resident)
 $header="#define TERRAIN_ATLAS_OFFSET 0`n#define TERRAIN_ATLAS_BYTES $($atlas.Length)`n#define TERRAIN_BYTES $($resident.Length)`n"
 $fields=Get-Item -LiteralPath 'assets/solstice-fields.bin'

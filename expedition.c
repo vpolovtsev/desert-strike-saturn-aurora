@@ -6,12 +6,13 @@
 #include "sound.h"
 #include "typography.h"
 #include "sector.h"
+#include "transit.h"
 void musicPlay(int);
 char *saveLog(void);
 
 /* Flight desk, live command, suspension and debrief belong to the same
    short sortie. Leaving it never replaces the player's battle checkpoint. */
-enum { DESK, LIVE, SUSPENDED, DEBRIEF };
+enum { DESK, LIVE, SUSPENDED, DEBRIEF, APPROACH };
 static int mode, fleet, chapter, course, result;
 static int lastCharge;
 static int reveal;
@@ -40,7 +41,7 @@ static void page(int next) {
         backdropMotion(fieldFrame); arena(fieldFrame); effectsDraw(0);
     }
     mode=next; notice=0; lastCharge=-1;
-    menuAlpha(next!=LIVE);
+    menuAlpha(next!=LIVE && next!=APPROACH);
     clearText();
 }
 static void desk(void) {
@@ -65,8 +66,15 @@ int expeditionInput(Uint16 down,Uint16 press) {
         if (press & PER_DGT_TB) return 1;
         if (press & (PER_DGT_ST|PER_DGT_TA)) {
             if (chapter>expeditionRank(fleet)) notice="Clear the previous expedition first";
-            else launch();
+            else {
+                page(APPROACH);
+                localBegin((fleet+chapter)%3,24+fleet*3+chapter);
+            }
         }
+    } else if (mode==APPROACH) {
+        int state=localTick(press);
+        if (state<0) { page(DESK); musicPlay(0); }
+        else if (state>0) { launch(); lensRelease(); }
     } else if (mode==SUSPENDED) {
         if (press & PER_DGT_TB) desk();
         else if (press & (PER_DGT_ST|PER_DGT_TY|PER_DGT_TA)) page(LIVE);
@@ -141,6 +149,10 @@ static void telemetry(void) {
 void expeditionDraw(unsigned frame) {
     if (mode!=SUSPENDED) fieldFrame=frame;
     backdropMotion(fieldFrame);
+    if (mode==APPROACH) {
+        localDraw(frame,orders[fleet][chapter].call,orders[fleet][chapter].signal);
+        return;
+    }
     if (mode==DESK) { fleetShip(fleet,frame-berthStart); catalog(); return; }
     arena(fieldFrame);
     effectsDraw(mode!=SUSPENDED);

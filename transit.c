@@ -1,5 +1,9 @@
 #include "display.h"
 #include "transit.h"
+#include "sector.h"
+#include "cockpit.h"
+#include "typography.h"
+#include "sound.h"
 #include "terrain_store.h"
 #include "chassis_art.h"
 
@@ -10,6 +14,41 @@ enum { LENS_SIDE=128, POSE_BYTES=LENS_SIDE*LENS_SIDE, LANDSCAPE=0x51000,
        NEBULA_BYTES=160*88/2+32, DUSK=LANDSCAPE+NEBULA_BYTES };
 typedef char LensSpace[(CHASSIS_VRAM+16*POSE_BYTES==LANDSCAPE &&
                         DUSK+15*32<=0x5c380)?1:-1];
+/* The title uses the same idle texture window as the orbital camera.
+   A small highlight chases through eight indexed stripes. Nothing in the
+   lettering is redrawn, and the sky scrolls on its own plane. */
+extern const Uint16 solsticeType[];
+void logoInstall(void) {
+    const Uint32 *src=(const Uint32 *)(solsticeType+256);
+    volatile Uint32 *dst=(volatile Uint32 *)(SpriteVRAM+CHASSIS_VRAM);
+    volatile Uint16 *ink=(volatile Uint16 *)VDP2_COLRAM+256;
+    releaseFieldSheets();
+    for (int i=0;i<192*96/4;i++) *dst++=*src++;
+    for (int i=0;i<256;i++) ink[i]=solsticeType[i];
+    slSpriteType(0);
+    slSpriteColMode(SPR_PAL_RGB);
+}
+void logoDraw(unsigned age) {
+    volatile Uint16 *ink=(volatile Uint16 *)VDP2_COLRAM+256;
+    int t=(age+495)&511;
+    if (t<110) for (int j=0;j<8;j++) {
+        int dx=t-j*10-19;
+        int gain=16-(dx<0?-dx:dx);
+        if (gain<-1) continue;
+        if (gain<0) gain=0;
+        for (int k=96+j*20;k<116+j*20;k++) {
+            int c=solsticeType[k],r=c&31,g=(c>>5)&31,b=(c>>10)&31;
+            ink[k]=RGB(r+((31-r)*gain>>5),g+((31-g)*gain>>5),b+((31-b)*gain>>5));
+        }
+    }
+    int dt=age<36?36-age:0;
+    SPRITE s={0};
+    s.CTRL=0x501; s.PMOD=0xa0; s.COLR=0x100;
+    s.SRCA=CHASSIS_VRAM/8; s.SIZE=0x1860;
+    s.XA=10-160; s.YA=12-112-((dt*dt)>>6);
+    s.XB=191; s.YB=95;
+    slSetSprite(&s,172*65536);
+}
 static int chartX,chartY,fleet,armed;
 static unsigned poses;
 static int active;
@@ -188,4 +227,56 @@ void lensDraw(int tick,unsigned frame) {
             beam(x+side*10,p,x+side*13,p+2,accent,301);
         }
     }
+}
+
+/* The local theater path needs no second disc seek. While the selected
+   battlefield loads into FIELD_DATA, the VDP1 mesh uses only resident art. */
+extern const Uint32 solsticeSpace[];
+static int worldBiome,worldTime,worldAction;
+static const unsigned char *worldMaterials;
+typedef char WorldChassisSlot[(WORLD_VRAM==CHASSIS_VRAM)?1:-1];
+void localBegin(int biome,int site) {
+    const Uint32 *data=(const Uint32 *)worldPlate(biome);
+    volatile Uint32 *dst=(volatile Uint32 *)(SpriteVRAM+WORLD_VRAM);
+    releaseFieldSheets();
+    for (int i=0;i<WORLD_TEX_BYTES/4;i++) *dst++=*data++;
+    worldMaterials=(const unsigned char *)data;
+    dst=(volatile Uint32 *)(SpriteVRAM+LANDSCAPE);
+    data=solsticeSpace+biome*(NEBULA_BYTES/4);
+    for (int i=0;i<NEBULA_BYTES/4;i++) *dst++=*data++;
+    fleet=worldBiome=biome;
+    worldTime=worldAction=0;
+    active=1;
+    slColOffsetAUse(NBG1ON);
+    slColOffsetBUse(SPRON);
+    slColOffsetOn(NBG1ON|SPRON);
+    requestSurface(site);
+    playFx(SFX_JUMP);
+}
+int localTick(unsigned press) {
+    if (press&PER_DGT_ST) worldAction=1;
+    if (press&PER_DGT_TB) worldAction=-1;
+    int ready=pageTick();
+    if (ready && worldAction<0) { lensCancel(); return -1; }
+    if (ready && (worldAction || worldTime>=WORLD_FRAMES-1)) return 1;
+    if (ready || worldTime<58) ++worldTime;
+    return 0;
+}
+void localDraw(unsigned frame,const char *operation,const char *description) {
+    int dive=ease(worldTime-76,15);
+    int shade=96+(ease(worldTime,13)>>3);
+    slColOffsetA(-shade,-shade,-shade);
+    int fade=-(dive>>2);
+    slColOffsetB(fade,fade,fade);
+    int drift=ease(worldTime,WORLD_FRAMES);
+    card(LANDSCAPE+32,LANDSCAPE/8,0xc8,0x1458,-7-(drift>>5),
+         1-(drift>>6),352+(drift>>4),201+(drift>>5),506);
+    stars(worldTime);
+    deploymentWorld(worldBiome,worldMaterials,worldTime,frame);
+    filmMatte(worldTime,WORLD_FRAMES);
+    uiText(12,6,191,UI_TITLE,UI_LEFT,locales[worldBiome]);
+    uiText(205,7,103,UI_LABEL,UI_RIGHT,worldAction<0?"RETURNING":"PLANETFALL");
+    uiText(12,191,177,UI_LABEL,UI_LEFT,operation);
+    uiText(193,191,115,UI_HINT,UI_RIGHT,"B Back   Start Skip");
+    uiText(12,206,296,UI_BODY,UI_LEFT,description);
 }

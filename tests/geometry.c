@@ -224,6 +224,24 @@ int main(int argc,char **argv) {
     for (int race=0;race<3;race++) {
         Bounds exterior=bounds(),registry=bounds(),chart=bounds();
         int travelPeak=0;
+        unsigned char mat[WORLD_TILE_COUNT];
+        for (int i=0;i<WORLD_TILE_COUNT;i++) mat[i]=(unsigned char)(i%6);
+        for (int t=0;t<WORLD_FRAMES;t++) {
+            reset(); deploymentWorld(race,mat,t,(unsigned)t);
+            checkCommands("world",race,t,1);
+            int count=0;
+            for (int i=0;i<commandCount && i<COLLECT_LIMIT;i++) {
+                SPRITE q=commands[i].q;
+                if (q.CTRL!=2) continue;
+                int tile=((int)q.SRCA*8-WORLD_VRAM-WORLD_PALETTES)/32;
+                if ((unsigned)tile>=WORLD_TILE_COUNT || q.SIZE!=0x108 || q.PMOD!=0xcc ||
+                    q.GRDA*8!=WORLD_LIGHT+(t&1)*WORLD_LIGHT_BYTES+tile*8 ||
+                    ((int)q.COLR*8-WORLD_VRAM)/256!=mat[tile])
+                    fail("world address",race,t,tile);
+                count++;
+            }
+            if (count<104 || count>160) fail("visible world tiles",race,t,count);
+        }
         for (int scene=0;scene<2;scene++) {
             int frames=scene?CINE_FRAMES:SORTIE_FRAMES;
             for (int t=0;t<frames;t++) {

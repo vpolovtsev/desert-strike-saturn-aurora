@@ -85,12 +85,14 @@ class SolsticeLayout(unittest.TestCase):
         fields = b"".join(field(i,b) for i,b in enumerate(biomes))
         objects = b"".join(body(*divmod(i,8)) for i in range(24))
         orbit = mattes([(20,169)]*4)
-        image = disc({"FIELDS.BIN": fields, "TERRAIN.BIN": ATLAS+orbit, "OBJECTS.BIN": objects})
+        worlds = (INK*768 + bytes(9216+288))*3
+        image = disc({"FIELDS.BIN": fields, "TERRAIN.BIN": ATLAS+orbit+worlds, "OBJECTS.BIN": objects})
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"assets").mkdir()
             (root/"assets/route-atlas.bin").write_bytes(ATLAS)
             (root/"assets/solstice-orbit.bin").write_bytes(orbit)
+            (root/"assets/solstice-worlds.bin").write_bytes(worlds)
             (root/"assets/solstice-decks.bin").write_bytes(
                 mattes([(0,224)]+[(28,112)]*3+[(22,162)]*3))
             (root/"assets/solstice-pilots.bin").write_bytes((INK*64 + bytes(52*68))*3)

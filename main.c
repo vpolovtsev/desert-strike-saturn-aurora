@@ -13,12 +13,13 @@ int loadMatch(void);
 char *saveLog(void);
 void loadLog(void);
 
-enum Screen { TITLE, FLEET, CHART, BRIDGE, FLIGHT, LANDING, BRIEF, CINEMA, FIELD, LOADOUT, COMMAND, WORKS, RESULT, EXPEDITION, SURVEY };
+enum Screen { TITLE, FLEET, CHART, BRIDGE, FLIGHT, LANDING, BRIEF, CINEMA, FIELD, LOADOUT, COMMAND, WORKS, RESULT, EXPEDITION, SURVEY, PLANETFALL };
 /* Shoulder stops frame the full defensive column between the two HUD bands. */
 enum { HOME_VIEW=78, RIVAL_VIEW=506, BASE_VIEW_V=80 };
 static enum Screen screen;
 static int race, locale, choice, skirmish, column, row, kind, destination, shoulderFrames;
-static int rival;
+static int rival, startMode, prismChoice;
+static unsigned openingStart;
 static int node, dock, travel, variant, moving = -1, dirtyLog;
 static int manual, reel, reelPreview, skipSurvey, scorePending;
 static int previousKind, previousVariant;
@@ -89,7 +90,7 @@ static unsigned resultStart;
 static void change(enum Screen next) {
     screen = next;
     chartOpen=chartLabels=0;
-    menuAlpha(next==FLEET || next==CHART || next==BRIEF ||
+    menuAlpha(next==TITLE || next==FLEET || next==CHART || next==BRIEF ||
               next==LOADOUT || next==WORKS || next==COMMAND || next==RESULT);
     choice = 0;
     dossierDirty = 1;
@@ -114,6 +115,7 @@ static void enterField(void) {
     race = game.race[0];
     locale = game.locale;
     skirmish = stormMode()?2:game.mission<0;
+    prismChoice=0;
     if (skirmish==2) rival=game.race[1];
     if (!skirmish) dock = node = game.mission;
     column=2; row=4;
@@ -206,6 +208,13 @@ static void cameraInput(Uint16 down, Uint16 press) {
     if ((panSpeed>=0 && d>=0 && panSpeed>d) || (panSpeed<=0 && d<=0 && panSpeed<d))
         panSpeed=d;
     camera+=panSpeed;
+}
+static void title(void) {
+    startMode=prismChoice?3:skirmish;
+    openingStart=frame;
+    art(0);
+    change(TITLE);
+    musicPlay(0);
 }
 static void fleet(void) {
     if (screen==EXPEDITION) fleetShip(race,frame-registryStart);
@@ -305,7 +314,8 @@ static void control(Uint16 down, Uint16 press) {
         }
         return;
     }
-    if ((screen==FLEET || screen==CHART) && (press&PER_DGT_TY)) {
+    if (((screen==FLEET || screen==CHART) && (press&PER_DGT_TY)) ||
+        (screen==FLEET && prismChoice && (press&(PER_DGT_TA|PER_DGT_ST)))) {
         expeditionReturn=screen;
         art(7+race);
         if (screen==FLEET) fleetShip(race,frame-registryStart);
@@ -313,10 +323,22 @@ static void control(Uint16 down, Uint16 press) {
         change(EXPEDITION); expeditionOpen(race,registryStart); return;
     }
     if (screen == TITLE) {
-        if (press & PER_DGT_ST) fleet();
+        if (press & (PER_DGT_KL|PER_DGT_KR|PER_DGT_KU|PER_DGT_KD)) {
+            startMode=(startMode+((press&(PER_DGT_KR|PER_DGT_KD))?1:3))%4;
+            message="";
+        }
+        if (press & PER_DGT_TC) restore();
+        else if (press & (PER_DGT_ST|PER_DGT_TA)) {
+            prismChoice=startMode==3;
+            skirmish=prismChoice?0:startMode;
+            fleet();
+        }
     } else if (screen == FLEET) {
         if (press & (PER_DGT_KU | PER_DGT_KD)) {
-            skirmish=(skirmish+((press&PER_DGT_KD)?1:2))%3;
+            if (prismChoice) {
+                skirmish=press&PER_DGT_KD?0:2;
+                prismChoice=0;
+            } else skirmish=(skirmish+((press&PER_DGT_KD)?1:2))%3;
             message="";
         }
         if (press & (PER_DGT_KL | PER_DGT_KR)) {
@@ -330,20 +352,29 @@ static void control(Uint16 down, Uint16 press) {
             locale = (locale + ((press & PER_DGT_TR) ? 1 : 2)) % 3;
             message="";
         }
+        if (skirmish!=2 && (press&PER_DGT_TB)) { title(); return; }
         if (skirmish==2 && (press&PER_DGT_TB)) {
             rival=(rival+1)%3;
             message="";
         }
         if (press & PER_DGT_TC) restore();
         else if (press & PER_DGT_TZ) startReel(0,1);
-        else if (skirmish!=2 && (press & PER_DGT_TX)) toggleGuide();
+        else if (!prismChoice && skirmish!=2 && (press & PER_DGT_TX)) toggleGuide();
         else if (press & (PER_DGT_TA | PER_DGT_ST)) {
             if (skirmish) {
-                if (skirmish==2) newStorm(race,locale,rival);
-                else newMatch(race,locale);
-                enterField();
+                change(PLANETFALL);
+                localBegin(locale,33+locale);
             }
             else { dock = logbook.lastPort[race]; chart(1); }
+        }
+    } else if (screen == PLANETFALL) {
+        int state=localTick(press);
+        if (state<0) fleet();
+        else if (state>0) {
+            if (skirmish==2) newStorm(race,locale,rival);
+            else newMatch(race,locale);
+            enterField();
+            lensRelease();
         }
     } else if (screen == CHART) {
         if (press & PER_DGT_KR) node = (node + 1) % PORTS;
@@ -354,7 +385,10 @@ static void control(Uint16 down, Uint16 press) {
         if (press & PER_DGT_TB) fleet();
         else if (press & PER_DGT_TX) toggleGuide();
         else if (press & (PER_DGT_TA | PER_DGT_ST)) {
-            if (!portOpen(race, node)) message = "Signal locked / finish prior chapter";
+            if (!portOpen(race, node)) {
+                message="Clear this first";
+                playFx(SFX_INHALE);
+            }
             else {
                 travel=skipSurvey=0;
                 scorePending=1;
@@ -571,7 +605,6 @@ static void control(Uint16 down, Uint16 press) {
 static void left(int x,int y,int w,int face,const char *s) { uiText(x,y,w,face,UI_LEFT,s); }
 static void right(int x,int y,int w,int face,const char *s) { uiText(x,y,w,face,UI_RIGHT,s); }
 static void box(int x,int y,int w,int h) { panel(x,y,w,h,accent[race]); }
-static const char *const callsign[]={"M-01 / SURVEY","A-02 / VOTIVE","C-03 / CANTICLE"};
 static void mast(const char *name,const char *station) {
     box(7,4,306,28);
     cockpitSeal(16,9);
@@ -713,23 +746,45 @@ static void hud(void) {
     commandKeys(watching?3:live?(skirmish?2:1):0);
 }
 static void registry(void) {
+    static const char *const doctrine[]={
+        "Paired volleys and long-range support",
+        "Armored vanguard and chaining fire",
+        "Twin broods and living repair crews"};
+    static const char *const prism[]={"Rescue the homesteads","Reclaim the nave","Lead the hatchlings"};
+    static const char *const mode[]={"CAMPAIGN","SKIRMISH","STORMFRONT","PRISM FRONT"};
+    int index=prismChoice?3:skirmish;
     fleetShip(race,frame-registryStart);
-    mast(factions[race],callsign[race]);
-    box(7,141,306,79);
-    left(18,149,190,UI_TITLE,skirmish==2?"Stormfront":skirmish?"Free skirmish":campaignName[race]);
-    right(212,150,90,UI_LABEL,skirmish==2?"RELAY RACE":skirmish?"LOCAL EXERCISE":"CAMPAIGN");
-    left(18,164,180,UI_BODY,skirmish?locales[locale]:fleetName[race]);
-    right(200,164,102,UI_VALUE,skirmish==2?factions[rival]:guidance(race)?"X guidance: on":"X guidance: off");
-    left(18,181,284,UI_HINT,*message?message:skirmish==2?
-         "L/R theater   B rival   First to 3 relays wins":skirmish?
-         "L/R theater   Down Stormfront   Y expeditions":"Left/right fleet   Up/down mode   Y expeditions");
-    actions(198,skirmish?"Start / Deploy":"Start / Chart","Z / Theatre","C / Restore");
+    registryPlate(0,28);
+    cockpitSeal(10,5);
+    left(35,9,129,UI_TITLE,factions[race]);
+    fleetTabs(race);
+    registryPlate(140,84);
+    pilotPortrait(race,10,148);
+    left(71,148,165,UI_TITLE,prismChoice?prism[race]:skirmish?locales[locale]:campaignName[race]);
+    right(238,149,71,UI_LABEL,mode[index]);
+    left(71,162,100,UI_LABEL,captain[race]);
+    right(173,162,136,UI_BODY,skirmish==2?factions[rival]:fleetName[race]);
+    left(71,175,238,UI_BODY,*message?message:doctrine[race]);
+    left(71,189,238,UI_HINT,skirmish==2?"L/R Theater    B Rival    Up/Down Mode":
+         skirmish?"L/R Theater    Up/Down Mode    X Guide":prismChoice?
+         "Left/Right Fleet    Up/Down Mode    B Back":
+         guidance(race)?"Left/Right Fleet    Up/Down Mode    X Mute":
+                        "Left/Right Fleet    Up/Down Mode    X Guide");
+    cockpitKey(70,201,78,17,prismChoice?"Start Sorties":skirmish?"Start Deploy":"Start Chart");
+    cockpitKey(151,201,79,17,prismChoice?"B Title":"Y Prism Front");
+    cockpitKey(233,201,77,17,"Z Theatre");
 }
 static void navigation(void) {
     static const char *const chartTitle[3]={"SURVEY CHART","CROWN ATLAS","SONG MAP"};
     int flying=screen==FLIGHT;
     plotRoute(race,dock,node,flying?travel:-1,frame);
-    if (!flying) mast(campaignName[race],chartTitle[race]);
+    if (!flying) {
+        registryPlate(0,28);
+        cockpitSeal(10,5);
+        left(35,9,173,UI_TITLE,campaignName[race]);
+        right(212,5,96,UI_LABEL,chartTitle[race]);
+        portMeter(246,16,logbook.cleared[race],node);
+    }
     if (flying) {
         static const char *const drive[3][3]={
             {"Coils primed","Induction transit","Beacon acquired"},
@@ -744,13 +799,23 @@ static void navigation(void) {
         left(12,206,296,UI_BODY,locales[theaterFor(race,node)]);
         return;
     }
-    box(7,150,306,70);
-    left(18,158,190,UI_TITLE,dispatches[race][node].call);
-    right(213,159,89,UI_VALUE,logbook.cleared[race]&(1<<node)?"Cleared":!portOpen(race,node)?"Locked":
-        sideContract(node)?"Contract":"Story");
-    left(18,172,281,UI_BODY,objective[node]);
-    left(18,185,215,UI_LABEL,*message?message:reward[node]); right(236,185,66,UI_HINT,"Y / Sorties");
-    actions(198,"D-pad / Scan","A / Plot course","B / Registry");
+    static const int gate[]={0,0,1,0,1,2,5,5};
+    static const char *const number[]={"01","02","03","04","05","06","07","08"};
+    int open=portOpen(race,node), done=logbook.cleared[race]&(1<<node);
+    registryPlate(150,74);
+    left(11,158,17,UI_LABEL,number[node]);
+    left(32,157,169,UI_TITLE,dispatches[race][node].call);
+    right(202,158,106,!open?UI_HOT:done?UI_TEAM:UI_LABEL,
+          !open?"LOCKED":done?"CLEARED":sideContract(node)?"CONTRACT":"STORY");
+    left(11,172,194,UI_BODY,objective[node]);
+    right(208,172,100,UI_HINT,locales[theaterFor(race,node)]);
+    left(11,185,92,!open?UI_HOT:UI_LABEL,open?(done?"Earned":"Reward"):
+         *message?"Clear this first":"First complete");
+    left(106,185,202,UI_BODY,open?(*message?message:reward[node]):dispatches[race][gate[node]].call);
+    cockpitKey(9,199,75,17,"D-pad Scan");
+    cockpitChoice(87,199,76,17,open?"A Set course":"Locked",open);
+    cockpitKey(166,199,74,17,"Y Sorties");
+    cockpitKey(243,199,68,17,"B Fleet");
 }
 static void transmission(void) {
     int t=theaterFor(race,node);
@@ -962,9 +1027,19 @@ static void draw(void) {
     switch (screen) {
     case EXPEDITION: expeditionDraw(frame); break;
     case TITLE:
-        openingPatrol(frame);
-        cockpitKey(105,191,110,22,"Press Start");break;
+        openingPatrol(frame-openingStart);
+        logoDraw(frame-openingStart);
+        modeRibbon(startMode);
+        if (*message) {
+            uiCaption(8,201,304,21,UI_ALERT,message);
+        } else {
+            uiCaption(8,201,304,21,UI_VALUE,"D-pad  Mode       Start  Select fleet       C  Restore");
+        }
+        break;
     case FLEET: registry();break;
+    case PLANETFALL:
+        localDraw(frame,skirmish==2?"Stormfront":"Free Skirmish",terrainNote[locale]);
+        break;
     case SURVEY:
         lensDraw(travel,frame);
         filmMatte(travel,LENS_DURATION);
@@ -1051,9 +1126,7 @@ int main(void) {
     }
     musicInit();
     loadLog();
-    musicPlay(0);
-    art(0);
-    change(TITLE);
+    title();
     for (;;) {
         Uint16 down = ~Smpc_Peripheral[0].data, press = down & ~previous;
         previous = down;

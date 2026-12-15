@@ -85,6 +85,25 @@ static Uint16 surface(const Panel *p,int x,int y) {
     const CockpitPalette *c=palettes+theme;
     int dx=x-p->x,dy=y-p->y,rx=p->w-1-dx,by=p->h-1-dy;
     if (dx<0 || dy<0 || rx<0 || by<0) return 0;
+    if (p->cap==3 || p->cap==4) {
+        int selected=p->cap==4;
+        if (dx+dy<4 || rx+by<4) return 0;
+        if (dx+dy==4 || rx+by==4 || !dx || !rx || !by || !dy)
+            return selected?(by<1?RGB(23,12,4):RGB(31,28,15)):RGB(6,10,15);
+        if (selected) {
+            if (dy<3) return RGB(31,27,14);
+            if (by<3) return RGB(30,15,5);
+            return RGB(31,21,7);
+        }
+        return dy<=2?RGB(4,6,13):RGB(1,3,7);
+    }
+    if (p->cap==5) {
+        int line=p->y?dy:by;
+        if (line==0) return dx<50 || rx<50?c->trim:c->edge;
+        if (line==1 && (dx<22 || rx<22)) return c->trim;
+        if (line<4) return RGB(1,2,4);
+        return c->paper;
+    }
     if (p->cap==2) {
         int line=p->y?dy:by;
         if (line==0) return c->edge;
@@ -125,9 +144,7 @@ Uint16 uiPaper(int x, int y) {
 
 /* No panel-list lookup in this installation loop: the shape being installed
    supplies its own pixels, and cut-outs leave the previous surface alone. */
-static void install(Panel p) {
-    if (panels >= 16) return;
-    drawn[panels++] = p;
+static void paintPanel(Panel p) {
     int x0 = p.x < 0 ? 0 : p.x, y0 = p.y < 0 ? 0 : p.y;
     int x1 = p.x + p.w > 320 ? 320 : p.x + p.w;
     int y1 = p.y + p.h > 224 ? 224 : p.y + p.h;
@@ -149,6 +166,48 @@ static void install(Panel p) {
     }
 }
 
+static void install(Panel p) {
+    if (panels >= 16) return;
+    drawn[panels++] = p;
+    paintPanel(p);
+}
+void registryPlate(int y,int h) {
+    for (int i=0;i<panels;i++)
+        if (drawn[i].cap==5 && drawn[i].y==y) return;
+    install((Panel){0,y,320,h,5});
+}
+void modeRibbon(int mode) {
+    static const char *const label[]={"CAMPAIGN","SKIRMISH","STORMFRONT","PRISM FRONT"};
+    static const int slot[]={6,81,155,235,314};
+    if (!panels) {
+        registryPlate(199,25);
+        for (int i=0;i<4;i++) install((Panel){slot[i],175,slot[i+1]-slot[i]-1,23,3});
+    }
+    for (int i=0;i<4;i++) {
+        Panel *p=drawn+1+i;
+        int style=3+(i==mode);
+        if (p->cap!=style) { p->cap=style; paintPanel(*p); }
+        uiCaption(p->x+1,p->y,p->w-2,p->h,i==mode?UI_DARK:UI_BODY,label[i]);
+    }
+}
+void fleetTabs(int race) {
+    /* Distinct pointers and faces let uiText repair selection changes on the
+       themed header without copying the whole 320x224 overlay. */
+    static const char *const names[]={"Meridian","Court","Choir"};
+    for (int i=0;i<3;i++) {
+        int x=166+i*47;
+        uiCaption(x,3,47,19,i==race?UI_LABEL:UI_HINT,names[i]);
+        span(22,x+5,x+42,i==race?palettes[theme].trim:palettes[theme].edge);
+    }
+}
+void portMeter(int x,int y,int completed,int port) {
+    for (int i=0;i<8;i++) {
+        int u=x+8*i;
+        Uint16 ink=completed&(1<<i)?palettes[theme].trim:palettes[theme].edge;
+        solid(u,y,6,3,ink);
+        span(y+4,u,u+6,i==port?uiInk(UI_HOT):palettes[theme].paper);
+    }
+}
 static int hudClear;
 void clearText(void) {
     holdHudForRebuild();

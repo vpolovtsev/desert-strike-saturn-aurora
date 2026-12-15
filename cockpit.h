@@ -5,6 +5,10 @@
 /* Select before clearing and installing a new screen. */
 void cockpitFaction(int race);
 void filmMatte(int t,int length);
+void modeRibbon(int mode);
+void registryPlate(int y,int h);
+void fleetTabs(int race);
+void portMeter(int x,int y,int completed,int port);
 /* Draw a faction sigil in a reserved 17 by 17 pixel margin. */
 void cockpitSeal(int x, int y);
 /* Install a faction keycap with its label centered in the full cap. */

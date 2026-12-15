@@ -154,7 +154,9 @@ class Project:
         require(offset >= 0 and program[offset:offset+len(cuts)] == cuts,
                 "Linked fieldCuts differs from the current directory; rebuild the Saturn program")
         for symbol, filename in (("solsticeDecks", "solstice-decks.bin"),
-                                 ("solsticePilots", "solstice-pilots.bin")):
+                                 ("solsticePilots", "solstice-pilots.bin"),
+                                 ("solsticeType", "solstice-type.bin"),
+                                 ("solsticeSpace", "solstice-space.bin")):
             offset = address(symbol) - start
             source = self.path("assets/" + filename).read_bytes()
             require(offset >= 0 and offset % 4 == 0 and program[offset:offset+len(source)] == source,

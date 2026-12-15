@@ -85,6 +85,10 @@ const unsigned int *orbitalMatte(void) {
     return (const unsigned int *)((const unsigned char *)TERRAIN_DATA+TERRAIN_ATLAS_BYTES);
 }
 
+const unsigned char *worldPlate(int theater) {
+    return (const unsigned char *)TERRAIN_DATA+TERRAIN_BYTES-(3-theater)*WORLD_RECORD;
+}
+
 /* Only one large read may own FIELD_DATA. The chart hand-off and jump
    approach keep drawing while GFS services it. The synchronous path also
    covers local matches, checkpoints and a skip before the first tick. */

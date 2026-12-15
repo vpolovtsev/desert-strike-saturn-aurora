@@ -16,7 +16,9 @@ def tour(fleets):
             key('RIGHT'); race=(race+1)%3
         key('Y',650); steps.append(dict(wait_ms=500,capture=f'r{r}-desk'))
         for c in range(3):
-            key('A',850); steps.append(dict(wait_ms=1750,fly=f'r{r}-c{c}'))
+            key('A',850)
+            steps.append(dict(wait_ms=1050,capture=f'r{r}-c{c}-world',state=f'r{r}-c{c}-world'))
+            steps.append(dict(wait_ms=2050,fly=f'r{r}-c{c}'))
             key('START',500)
         key('B',850); key('START',1150); key('A',1300)
         # Let the pilot observe the actual scene before skipping a carrier

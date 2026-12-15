@@ -5,6 +5,9 @@
    is resident; repeated calls return the first result without disc access. */
 int terrainStoreInit(void);
 const unsigned int *orbitalMatte(void);
+enum { WORLD_TILE_COUNT=24*12, WORLD_PALETTES=6*8*32,
+       WORLD_TEX_BYTES=WORLD_PALETTES+32*WORLD_TILE_COUNT, WORLD_RECORD=WORLD_TEX_BYTES+WORLD_TILE_COUNT };
+const unsigned char *worldPlate(int theater);
 /* Returns the resident race record (36 coordinate bytes followed by its LZ
    plate payload), or null for an invalid race or terrain load failure. */
 const unsigned char *campaignAtlas(int race);

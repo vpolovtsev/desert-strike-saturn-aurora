@@ -14,6 +14,9 @@
   "assets": {
     "assets/solstice-decks.bin": 187964,
     "assets/solstice-pilots.bin": 10992,
+    "assets/solstice-type.bin": 18944,
+    "assets/solstice-worlds.bin": 33120,
+    "assets/solstice-space.bin": 21216,
     "assets/solstice-orbit.bin": 123760,
     "assets/solstice-fields.bin": 9732096,
     "assets/solstice-objects.bin": 6488064,

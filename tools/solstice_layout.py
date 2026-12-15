@@ -226,7 +226,15 @@ def check_solstice(root, image):
     if not menus.startswith(atlas) or len(menus) > 0x3E000:
         raise ValueError("TERRAIN.BIN: stale atlas or exceeds resident allocation")
     orbit = (root / "assets/solstice-orbit.bin").read_bytes()
-    if menus[len(atlas):] != orbit:
+    worlds = (root / "assets/solstice-worlds.bin").read_bytes()
+    if len(worlds) != 3*11040 or menus[len(atlas)+len(orbit):] != worlds:
+        raise ValueError("TERRAIN.BIN: missing theater spheres")
+    for i in range(3):
+        world = worlds[i*11040:(i+1)*11040]
+        _inks(f"World {i}", world[:1536])
+        if max(world[10752:]) >= 6:
+            raise ValueError("World tile refers to an invalid material")
+    if menus[len(atlas):len(atlas)+len(orbit)] != orbit:
         raise ValueError("TERRAIN.BIN: orbit bank differs from source")
     _mattes(orbit, [(20,169)]*4)
     _mattes((root / "assets/solstice-decks.bin").read_bytes(),
@@ -267,4 +275,4 @@ def check_solstice(root, image):
     return {"charts": 3, "fields": 36, "destinations": len(radii),
             "approach_poses": len(radii)*POSES, "resident_bytes": len(menus),
             "record_bytes": RECORD, "low_ram_end": hex(low_end),
-            "approach_vdp1_end": hex(sky_end), "mattes": 11, "pilots": 3}
+            "approach_vdp1_end": hex(sky_end), "mattes": 11, "pilots": 3, "worlds": 3}

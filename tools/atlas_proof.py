@@ -24,7 +24,7 @@ FLEETS=('Meridian','Court','Choir')
 
 
 def tour(cleared):
-    steps=[dict(wait_ms=14000,key='START')]
+    steps=[dict(wait_ms=17900,key='START')]
     for fleet in range(3):
         if fleet: steps.append(dict(wait_ms=900,key='RIGHT'))
         steps.append(dict(wait_ms=850,key='START'))
@@ -90,12 +90,14 @@ def check_run(path,cleared,art,symbols):
             def bar(dx):return (x+dx,y-3,x+dx,y+3) in lines
             if not any(bar(sign*(r+7)) for sign in (-1,1)):raise ValueError(f'{label}: selector absent at authored fix')
             if any(bar(sign*(r+10)) for sign in (-1,1))!=locked:raise ValueError(f'{label}: lock bars disagree with pilot')
+            locks=sum((u+rad-4,v+rad-9,u+rad-2,v+rad-9) in lines for u,v,rad in fixes[:8])
+            if locks!=(0 if cleared else 7):raise ValueError(f'{label}: unexpected lock count {locks}')
             marks=sum((u-3,v+rad+2,u,v+rad+4) in lines for u,v,rad in fixes[:8])
             if marks!=(8 if cleared else 0):raise ValueError(f'{label}: expected cleared marks, saw {marks}')
             shot=native(cv2.imread(str(run/(label+'.png'))));area=np.s_[36:148,:]
             shown=rgb555(shot)[area];ref=plane[area]&32767;exact=int(np.count_nonzero(ref==shown))
             if exact<30000:raise ValueError(f'{label}: only {exact} matching exposed chart pixels')
-            rows.append(dict(fleet=FLEETS[fleet],port=port,fix=fixes[port],locked=locked,highlight_segments=signal,clear_marks=marks,nbg1_exact=320*224,native_exact=exact))
+            rows.append(dict(fleet=FLEETS[fleet],port=port,fix=fixes[port],locked=locked,highlight_segments=signal,clear_marks=marks,lock_symbols=locks,nbg1_exact=320*224,native_exact=exact))
             if not port:shots.append(shot[:,:,::-1])
         if not cleared:
             for phase,screen in (('brief',6),('return',2)):
