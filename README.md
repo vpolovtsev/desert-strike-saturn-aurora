@@ -4,9 +4,19 @@
 
 ## Play
 
-Run `play.cmd` on Windows, or extract `build/Desert-Strike-Foundations.zip` and open **`game.cue`** in a Saturn emulator. Keep the ISO and **seven** numbered WAVs alongside it. Opening the ISO alone omits the soundtrack.
+Run `play.cmd` on Windows, or extract `build/Desert-Strike-Aurora.zip` and open **`game.cue`** in a Saturn emulator. Keep the ISO and **seven** numbered WAVs alongside it. Opening the ISO alone omits the soundtrack.
 
-Press **Start** at the title. **Left/Right** selects a fleet, **Up/Down** switches Campaign / Free Skirmish, **X** toggles that faction's guidance, and **C** restores the last battle checkpoint. In skirmish, shoulders choose the theater; every chassis and kit is available. In campaign, **Start** opens the navigation chart.
+Press **Start** at the title. **Left/Right** selects a fleet and **Up/Down** cycles Campaign, Free Skirmish and Stormfront. **C** restores the last battle checkpoint. In Campaign and Free Skirmish, **X** toggles that faction's guidance. In both skirmish modes the shoulders choose the theater and every chassis and kit is available. In Campaign, **Start** opens the navigation chart.
+
+### Stormfront
+
+From the initial registry, press **Up** once. Choose the rival with **B**, the theater with **L/R**, and deploy with **Start**. The first fleet to secure three relays or destroy the opposing core wins. The amber radar ring marks the current objective. Look for the light column and expanding circle on the field.
+
+During combat, **R** places the cursor at the relay. **A** posts your selected unit there. **C** cycles units, **X** switches to whole-flight orders, **B** releases orders and **Z** returns the camera to your unit. Keep some units free to engage the opposition. Each fleet automatically sends its nearest free unit toward an open relay.
+
+Hold the site uncontested for a net 30 ticks to score a point and earn two requisition. The center bar counts down the 120-tick lock. If both fleets have survivors when the lock expires, the relay moves and the fight continues. Otherwise, regroup and spend your income before the next wave. The trailing side gets four extra requisition at muster. Scores carry across waves and checkpoints.
+
+### Carrier and Prism Front
 
 **Z** in the fleet registry replays the selected fleet's own carrier departure. A completed campaign adds the Black Iris escape. **Start** skips each sequence independently.
 
@@ -48,7 +58,7 @@ Optional contracts unlock the five specialist kits: hold for three waves (first 
 | The Gilded Vault | Induction coils down the middle shorten attack cooldowns. |
 | Suture Fen | The southern shoals slow all chassis except the first in each roster. |
 
-The amber transponder in each zone is neutral at the start of every wave. Hold it uncontested for a net 30 ticks to bank **2 requisition**; teal or red marks the winner. In skirmish, exhausted waves from wave 12 onward also drain both cores by 2, so even a mirror stalemate ends.
+The amber transponder in each zone is neutral at the start of every wave. Hold it uncontested for a net 30 ticks to bank **2 requisition**; teal or red marks the winner. From wave 12 in skirmish, a mutual wipe costs each side two hull from its first surviving defense. A protected core stays intact.
 
 ## Command bar
 
@@ -80,9 +90,11 @@ The **outer sentry** and **inner battery** fire independently. Attackers strike 
 
 ## Checkpoints
 
-Use **Y → Save checkpoint** during deployment or battle. **Load checkpoint** restores the live formation, orders, relay, doctrines and mission counters without rewinding the pilot. Battle v4 reads v2/v3: each old purchase receives a dedicated 2×2 bay, with hull, upgrades and economy retained. Pilot v3 continues to read v1/v2. A damaged newest journal falls back to the other valid generation. Prototype v1 *battles* remain incompatible.
+Use **Y → Save checkpoint** during deployment or battle. **Load checkpoint** restores the live formation, orders, relay, doctrines and mission counters without rewinding the pilot. Battle v4 reads v2/v3: each old purchase receives a dedicated 2×2 bay, with hull, upgrades and economy retained. Pilot v3 continues to read v1/v2. A damaged newest journal falls back to the other valid generation. Prototype v1 *battles* remain incompatible. Stormfront uses the two unused skirmish counters in battle v4. Older builds cannot interpret a Stormfront save as a relay race.
 
 ## Graphics and audio
+
+On the title screen VDP2 scrolls the canyon by scanline beneath the stationary eclipse. In battle VDP1 shades the vehicles and buildings with Gouraud gradients. Copper Mesa has moving banks of dust, the Vault has shafts of light and falling ice, and Suture Fen has rippling light and rising spores. VDP2 blends these layers against the terrain and grades the ground independently of the HUD.
 
 VDP1 draws the carrier exterior, flight deck, escort and breaking Iris rings as real-time polygons. Field chassis have ten travel keys, five firing/recovery keys and a resting cel. At rest the body flexes about a moving joint while the foot stays planted; antennas, counterweights and feelers continue to move. Living forts keep their own clock. The Survey Kite, Anchor Rig and Horizon Array retain extra bearings. **C → Z** in the armory cycles four native 96×80 studies and the field sprites.
 
@@ -121,6 +133,8 @@ Original interface and weapon sounds play on SCSP voices beneath seven stereo 44
 The first six cues were composed with `tools/score.py`, FluidSynth and S. Christian Collins's [GeneralUser GS](https://www.schristiancollins.com/generaluser.php) instruments. `tools/iris_score.py` renders the new track from oscillators without external samples.
 
 ## Build
+
+For silent Windows testing, run `python tools/isolated_qa.py -Scenario tools/scenarios/storm-tour.json`. Mednafen runs on a separate, invisible desktop. The harness keeps captures and copies of any supplied backup RAM under `build/qa/emulator/`. Use `tools/scenarios/storm-save.json` for journal testing and `tools/scenarios/aurora-restore.json` with `-SeedSave PATH` for a prepared recovery or crowd fixture. Use one backup set per seed directory.
 
 Keep the repository in `Homebrew/Projects`, the SH-COFF compiler and SGL libraries in `Homebrew/Compiler`, and Mednafen in `Homebrew/Emulators/mednafen`. Normal builds use the checked-in art and audio. The optional packing and composition scripts are under `tools`. The SGL work-area configuration originates in the local Blank SGL sample.
 

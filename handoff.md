@@ -1,6 +1,14 @@
 # Desert Strike Saturn — The Signal Run: Black Iris
 
-Extract **`build/Desert-Strike-Beacons.zip`** and launch **`game.cue`** with its ISO and seven WAVs alongside it, or use `play.cmd`. Start → choose a fleet. **Y** at the registry or chart opens the nine Prism Front expeditions. Start at the registry opens that fleet's campaign map; Up/Down selects free skirmish and Z replays the carrier launch.
+Extract **`build/Desert-Strike-Aurora.zip`** and launch **`game.cue`** alongside its ISO and seven WAVs, or use `play.cmd`. From the initial registry, **Up** selects Stormfront, **Down** enters free skirmish, **Start** opens the campaign chart and **Y** opens the nine Prism Front expeditions.
+
+## Aurora pressing
+
+- Stormfront supports all 27 fleet, opponent and theater combinations. B selects the opponent, L/R selects the theater. During combat R targets the active relay and A posts the current selection. Secure three sites or defeat the core. A 120-tick lock gives the other fleet time to respond. If a fleet has been eliminated at release, the next site waits for a new wave. A trailing fleet receives four extra requisition at muster. Battle v4 stays 3,392 bytes. In mission -1 only, both seals positive encode scores plus one. Ordinary v4 skirmishes have zero seals. Avoid opening a Stormfront checkpoint on older builds.
+- The canyon uses 15 immutable NBG1 line scroll tables at VDP2 0x7C000–0x7FBFF. Across three extracted-disc snapshots, the lettering and Start prompt were identical and all 90 sampled canyon rows shifted by 1–9 pixels. Weather sheets, a lock column, an expanding pulse and 40 VDP1 Gouraud tables occupy existing gaps. The terrain grade leaves the HUD unaffected. Inspect `build/Aurora-gallery.html` and `build/qa/aurora/evidence.json`.
+- The old 2,800-vertex SGL reservation put the command buffer end at 0x061021E8. The renderer projects its own vertices. With 1,024 reserved, all 1,900 commands fit through 0x060FB2E8 exclusive, 1,304 bytes before DMA. Both the compiler and `dev.cmd check` enforce placement. Native tests, geometry and radar passed. Saturn build checked 27 assets, 26 VDP1 ranges and seven tracks. `__bend=0x060BDC94` leaves 9,068 bytes before WORK_AREA.
+- Running the compiled `tools/qa_balance.c` with `storm 7` produced 567 complete games in `build/qa/aurora/storm.csv`. One finished in one wave, 566 in two to five. All were relay wins. The adaptive CPU won 378, including 180 of 189 as Choir. These are scripted drafts without manual orders. Choir is a player-balance review priority.
+- `build/qa/aurora/release.json` records nine matching ZIP members. The initial smoke timings missed the title. Use `aurora-story-final.json` for the corrected campaign run through wave two. Other extracted CUE runs in `*-final.json` include the three-theater tour, Stormfront win and registry return, live restore, bad-checksum fallback and 80-unit mirror fixture. Use `python tools/isolated_qa.py -Scenario tools/scenarios/storm-win.json` for a silent, invisible run. Physical Saturn timing, CD looping, real controllers, power-cycle recovery and listening approval remain open.
 
 ## Playable state
 
