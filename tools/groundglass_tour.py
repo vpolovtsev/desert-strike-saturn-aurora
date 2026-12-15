@@ -52,7 +52,7 @@ def scenario(expeditions=False):
             key('A',180)  # fresh press in BRIEF deploys
             steps.append({'wait_ms': 32 * 1000 // 60})
             label = f'p{fleet}-{port}'
-            steps.append({'wait_ms': 1200, 'state': label, 'capture': label})
+            steps.append({'wait_ms': 1200, 'state': label, 'capture': label, 'paired': True})
             key('Y'); key('UP'); key('A', 350)
         key('B',950)
     if expeditions:

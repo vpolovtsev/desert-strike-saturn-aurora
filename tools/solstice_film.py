@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from phase_proof import FLEETS, wall_model
+from terrain_proof import rgb555
 from solstice_mattes import ffmpeg
 from solstice_proof import Capture, OUTPUT, ROOT, coff_symbols, check, verify_program
 from solstice_layout import _files
@@ -63,6 +64,19 @@ def references(run, symbols):
             if scene=='dispatch':
                 s.require(reveal=0)
             rows[key]=dict(scene=screen,tick=s.integer('travel'),captions=s.captions())
+            if scene in ('fleet','chart','pass','bridge','docked','back'):
+                # The matte under the VDP1 flyby must be on screen. A stale
+                # exposure can leave a valid carrier flying over solid black.
+                bg=np.frombuffer(s.v2['VRAM'],'<u2',count=131072).reshape(256,512)[33:160,:320]&32767
+                pic=rgb555(s.shot)[33:160]
+                exact=(pic==bg)&(bg!=0)
+                ink=int(exact.sum())
+                tones=len(np.unique(pic[exact]))
+                check(ink>13500 and tones>=128,
+                      f'{key}: sky or chart missing ({ink} exact pixels in {tones} colors)')
+                if scene=='pass':
+                    check(s.reg(0x110)&0x43==0,key+': approach still owns the exposure')
+                rows[key].update(visible_matte=ink,matte_colors=tones)
             frames[key]=s.shot
     return frames,rows
 

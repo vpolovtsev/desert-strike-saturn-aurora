@@ -375,10 +375,18 @@ void present(void) {
             slColOffsetBUse(NBG0ON|NBG1ON|SPRON);
             slColOffsetB(lift,lift,lift);
         } else {
+            /* Selecting A also enables it. Only the moving sun or bridge
+               owns a live A value. The launch sky must never inherit
+               the chart's final -256 exposure. Retire B in either case. */
+            slColOffsetB(0,0,0);
             slColOffsetOff(NBG0ON|NBG1ON|SPRON);
-            /* Wind or shipboard lighting has continued in A throughout. */
-            slColOffsetAUse(NBG1ON);
-            if (fieldGlassEnabled || currentArt>=ART_BRIDGE) slColOffsetOn(NBG1ON);
+            if (fieldGlassEnabled || currentArt>=ART_BRIDGE) {
+                slColOffsetAUse(NBG1ON);
+                slColOffsetOn(NBG1ON);
+            } else {
+                slColOffsetA(0,0,0);
+                slColOffsetOff(NBG1ON);
+            }
         }
     }
     if (menuAlphaApplied!=menuAlphaWanted) applyMenuAlpha(menuAlphaWanted);

@@ -86,7 +86,7 @@ function Wait-Emulation([int]$milliseconds) {
         $remaining -= $part
     }
 }
-function Press-Key([string]$name, [int]$duration = 150) {
+function Press-Key([string]$name, [int]$duration = 150, [switch]$WithSnapshot) {
     Assert-Running
     if (!$keys.ContainsKey($name)) { throw "Unsupported scenario key: $name" }
     $process.Refresh()
@@ -99,11 +99,27 @@ function Press-Key([string]$name, [int]$duration = 150) {
     $scan = if ($name -eq 'FAST') { [byte]0x29 } else { [byte][SaturnInput]::MapVirtualKey($vk, 0) }
     $bits = [int64]1 -bor ([int64]$scan -shl 16)
     if ($name -in @('UP','DOWN','LEFT','RIGHT')) { $bits = $bits -bor (1 -shl 24) }
+    if ($WithSnapshot) {
+        # Queue F5 and F9 together, before the next display poll. A
+        # separate press can miss a short lightning or animation phase.
+        if ($name -ne 'STATE') { throw 'Only F5 can be paired with a snapshot.' }
+        $snapKey = [int]$keys.SNAP
+        $snapBits = [int64]1 -bor ([int64][SaturnInput]::MapVirtualKey($snapKey,0) -shl 16)
+    }
     if (![SaturnInput]::PostMessage($gameWindow, 0x100, [IntPtr]::new([int]$vk), [IntPtr]::new($bits))) {
         throw "Could not post $name to emulator window."
     }
-    try { Wait-Emulation $duration }
-    finally {
+    try {
+        if ($WithSnapshot -and ![SaturnInput]::PostMessage($gameWindow,0x100,
+                [IntPtr]::new($snapKey),[IntPtr]::new($snapBits))) {
+            throw 'Could not post paired snapshot.'
+        }
+        Wait-Emulation $duration
+    } finally {
+        if ($WithSnapshot) {
+            [void][SaturnInput]::PostMessage($gameWindow,0x101,[IntPtr]::new($snapKey),
+                [IntPtr]::new(($snapBits -bor [int64]0xC0000000L)))
+        }
         [void][SaturnInput]::PostMessage($gameWindow, 0x101, [IntPtr]::new([int]$vk),
             [IntPtr]::new(($bits -bor [int64]0xC0000000L)))
     }
@@ -123,11 +139,11 @@ function Test-EmulatorWriteComplete([string]$path) {
         if ($reader) { $reader.Dispose() }
     }
 }
-function Save-State([string]$label) {
+function Save-State([string]$label, [switch]$WithSnapshot) {
     if ($label -notmatch '^[a-zA-Z0-9_-]+$') { throw "Invalid state label: $label" }
     $dir = Join-Path $run 'mcs'
     $previous = Get-ChildItem $dir -Filter '*.mc0' -ErrorAction SilentlyContinue | Select-Object -First 1
-    Press-Key 'STATE'
+    Press-Key 'STATE' -WithSnapshot:$WithSnapshot
     $deadline = (Get-Date).AddSeconds(5)
     do {
         $state = Get-ChildItem $dir -Filter '*.mc0' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -139,10 +155,12 @@ function Save-State([string]$label) {
     } while ($true)
     Copy-Item -LiteralPath $state.FullName -Destination (Join-Path $run ($label+'.mc0'))
 }
-function Save-Frame([string]$label) {
+function Save-Frame([string]$label, [int]$before = -1) {
     if ($label -notmatch '^[a-zA-Z0-9_-]+$') { throw "Invalid capture label: $label" }
-    $before = @(Get-ChildItem -LiteralPath $snaps -Filter '*.png').Count
-    Press-Key 'SNAP'
+    if ($before -lt 0) {
+        $before = @(Get-ChildItem -LiteralPath $snaps -Filter '*.png').Count
+        Press-Key 'SNAP'
+    }
     $deadline = (Get-Date).AddSeconds(5)
     do {
         $images = @(Get-ChildItem -LiteralPath $snaps -Filter '*.png' | Sort-Object LastWriteTimeUtc)
@@ -207,8 +225,15 @@ try {
             }
             Press-Key ([string]$step.key) $hold
         }
-        if ($step.state) { Save-State $step.state }
-        if ($step.capture) { Save-Frame $step.capture }
+        if ($step.paired) {
+            if (!$step.state -or !$step.capture) { throw 'paired requires state and capture labels' }
+            $priorFrames = @(Get-ChildItem -LiteralPath $snaps -Filter '*.png').Count
+            Save-State $step.state -WithSnapshot
+            Save-Frame $step.capture $priorFrames
+        } else {
+            if ($step.state) { Save-State $step.state }
+            if ($step.capture) { Save-Frame $step.capture }
+        }
         if ($step.fly) {
             . (Join-Path $Project 'tools/flight_pilot.ps1')
             Invoke-Flight $step.fly

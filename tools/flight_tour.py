@@ -19,7 +19,7 @@ def tour(fleets):
             steps.append(dict(wait_ms=800,capture=f'r{r}-c{c}-desk',state=f'r{r}-c{c}-desk'))
             key('A',350)
             steps.append(dict(wait_ms=1050,capture=f'r{r}-c{c}-world',state=f'r{r}-c{c}-world'))
-            steps.append(dict(wait_ms=2300,capture=f'r{r}-c{c}-field',state=f'r{r}-c{c}-field'))
+            steps.append(dict(wait_ms=2300,capture=f'r{r}-c{c}-field',state=f'r{r}-c{c}-field',paired=True))
             steps.append(dict(fly=f'r{r}-c{c}'))
             key('START',500)
         key('B',850); key('START',1150); key('A',1300)
