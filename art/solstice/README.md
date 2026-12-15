@@ -6,6 +6,8 @@ Run `python tools/solstice_mattes.py` from the project root to sample the native
 
 Use the checked-in PNGs when rebuilding. A fresh generation with the production description below would be a new painting. The source crop coordinates and art-dependent animation anchors need review after any change.
 
+The [screens folder](screens/) holds the small gameplay previews in the main README. They are recorded from Mednafen and cropped to 320 × 224. Rebuild them from the matching disc using the [flight guide commands](../../tools/SOLSTICE.md#footage-and-flight-guide).
+
 ## Dawn at the observatory
 
 [iris-sky.png](iris-sky.png)

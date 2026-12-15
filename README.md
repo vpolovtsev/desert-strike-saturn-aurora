@@ -1,14 +1,22 @@
-# Desert Strike Saturn
+# Desert Strike Saturn · Aurora
 
-**The Signal Run: Black Iris** is an isometric army-builder for Sega Saturn. Each of three fleets charts eight destinations in its own campaign. The second act opens beyond the original command core: hold a pair of uplinks, escort a relief convoy through a siege corridor, then take a pulse flagship apart before its next broadside.
+**The Signal Run: Black Iris** is an isometric auto-battler for Sega Saturn. Build a formation, win the relay and break through the rival fleet's defenses. Three campaigns visit 24 destinations. Nine shorter Prism Front missions put you at the helm.
+
+| Title | Set course | Bridge |
+| --- | --- | --- |
+| ![The eclipse over Copper Mesa](art/solstice/screens/title.png) | ![Chart to planet and station close-ups](art/solstice/screens/approach.webp) | ![The Court prepares a jump](art/solstice/screens/bridge.png) |
+
+**Solstice** is the current build of [Aurora](https://github.com/vpolovtsev/desert-strike-saturn-aurora), the development fork of [Desert Strike Saturn](https://github.com/vpolovtsev/desert-strike-saturn). These images come from Mednafen running the mixed-mode disc. The middle preview samples every fourth video frame.
 
 ## Play
 
-Extract **`build/Desert-Strike-Lantern.zip`**. Open **`game.cue`** in a Saturn emulator and leave the ISO and seven numbered WAV files beside it. Opening the ISO alone omits the soundtrack. From a local build, `play.cmd` launches the game on Windows.
+Extract **`build/Desert-Strike-Solstice.zip`** and open **`game.cue`** in a Saturn emulator. Keep all nine files together. The ISO by itself omits the seven music tracks. From source, run `dev.cmd build` first. On Windows, `play.cmd` launches the local build.
 
-Open `build/Lantern-Field-Guide.html` for an offline model viewer, side-by-side theater captures, combat clips, controls and matchup data. The guide and ZIP are local release outputs. A source checkout can build the game without either file.
+Open `build/Solstice-Flight-Guide.html` offline to select a destination on a chart, watch a flight or inspect its briefing and terrain. Choose **Play all 24** to watch every approach in sequence. The guide also includes all nine sortie routes and a comparison page when the older Lantern captures are available. The guide, [approach reel](tools/SOLSTICE.md#footage-and-flight-guide) and disc archive are local build products. The repository carries the source, original art and packed assets.
 
-Press **Start** at the title. **Left/Right** selects a fleet and **Up/Down** cycles Campaign, Free Skirmish and Stormfront. **C** restores the last battle checkpoint. In Campaign and Free Skirmish, **X** toggles that faction's guidance. In both skirmish modes the shoulders choose the theater and every chassis and kit is available. In Campaign, **Start** opens the navigation chart.
+Choose **Campaign**, **Skirmish**, **Stormfront** or **Prism Front** with the D-pad at the title. Press **Start** or **A** to enter the fleet registry, or **C** to restore a checkpoint. **Left/Right** selects the fleet. **Up/Down** switches between campaign and the two skirmish rulesets. In either skirmish mode, **L/R** selects the battlefield and every chassis and kit is available. **X** toggles faction guidance in Campaign and Free Skirmish.
+
+For a first flight, select **Campaign**, choose the Meridian Union, press **Start** for the chart and **A** on **Last Light**. The camera closes on the ringed planet before the crew launches. Press **B** during the approach to return to that marker, or **Start** to skip a shot. At the briefing, **C** opens the field manual and **A** deploys.
 
 ### Stormfront
 
@@ -24,7 +32,11 @@ Hold the site uncontested for a net 30 ticks to score a point and earn two requi
 
 **Z** in the fleet registry replays the selected fleet's own carrier departure. A completed campaign adds the Black Iris escape. **Start** skips each sequence independently.
 
-**Y** at the registry or star chart opens **Prism Front**. Nine direct-control expeditions share the original campaign's units and pilot log, not its wave economy. The flight desk diagrams the current map: blue-gray areas block movement. The same obstacles appear in the field and on the radar. A plotted order navigates a pass; steer manually to choose another branch around an island.
+Enter **Prism Front** at the title, or press **Y** in the fleet registry or star chart. The flight desk draws relief from the actual battlefield. Red hatching marks blocked ground. Follow the moving arrows through the passes to sites **1** and **2**, then the green extraction marker. A plotted order navigates the pass automatically. Steering lets you choose a different branch.
+
+| Fleet selection | Flight desk | Carrier departure |
+| --- | --- | --- |
+| ![Marrow Choir](art/solstice/screens/choir.png) | ![The westbound Quiet Bell route](art/solstice/screens/route.png) | ![Wayline Seven above the planet](art/solstice/screens/wayline.png) |
 
 | Fleet | First mission | Second mission | Third mission |
 | --- | --- | --- | --- |
@@ -48,9 +60,9 @@ The first clear grants **+2 opening requisition** in future campaign operations;
 | Aurelian Court — *The Broken Diadem* | Halo Guards absorb the opening barrage. Vesper Harps arc into packed formations; Crown Lances charge every third volley. **Chime Warden** renews nearby shields; **Prism Fang** punishes shields and plating. |
 | Marrow Choir — *A Voice for the Deep* | Tick Twins put two bodies in one cell. Briar Eels regenerate; Blister Pods trade themselves for a blast. **Nurse Moth** restores nearby wounded brood on attack; **Rift Stag** charges every third strike. |
 
-Each fleet navigates a different map. Meridian's **Survey Chart** follows an inhabited dust shelf past a tanker yoke and a free-band dish. The Court's **Crown Atlas** winds back through fragments of an orrery to the empty throne. The Choir's **Song Map** curls around an egg nursery, a molting moon and the Mouth of Night. The selected approach brightens; a running light marks an open course. Paired bars mean locked. A check marks a cleared destination.
+Each fleet navigates a different map. Meridian's **Survey Chart** follows a dust shelf past a tanker and a free-band dish. The Court's **Crown Atlas** winds through the fragments of an orrery to an empty throne. The Choir's **Song Map** curls around an egg nursery, a molting moon and the Mouth of Night. A padlock marks a prerequisite. A check marks a cleared destination.
 
-On the chart, **Left/Right** scans eight destinations; **Up/Down** jumps across a branch. **A** plots a course. Watch the bridge crew prepare the jump, fly the corridor and descend to the battlefield. **Start** skips the current beat, not the entire trip. Revisiting the same dock starts at landing. At briefing **C** opens field instruction while guidance is on. **A** deploys; **B** returns to orbit.
+**Left/Right** scans the eight destinations. **Up/Down** jumps across a branch. An open port shows its reward, while a locked port names the mission you need first. **A** or **Start** sets a course. Each approach moves to the selected coordinates and brings that planet or station into view. The same object appears between the crew on the bridge. Returning to your current dock goes from close-up straight to descent. **Start** skips the current shot. The briefing offers **A** to deploy, **B** to return to orbit and **X** to toggle guidance.
 
 Each campaign has **five story operations and three optional contracts**. Break the sentry and battery to license your second and third chassis. Taking the Act I core opens the second sector and the support chassis. Secure two uplinks across waves, or destroy the enemy core, to license the assault chassis. In the finale the midfield grid warns before each 240-tick pulse: units of either side still inside the band take 3 damage before shields. Get fast attackers through it or line up ranged volleys outside it.
 
@@ -100,29 +112,35 @@ Use **Y → Save checkpoint** during deployment or battle. **Load checkpoint** r
 
 ## Graphics and audio
 
-On the title screen VDP2 scrolls the canyon by scanline beneath the stationary eclipse. In battle VDP1 shades the vehicles and buildings with Gouraud gradients. Copper Mesa has moving banks of dust, the Vault has shafts of light and falling ice, and Suture Fen has rippling light and rising spores. VDP2 blends these layers against the terrain and grades the ground independently of the HUD.
+At the title, VDP2 shifts the canyon by scanline under the eclipse. The fleet registry shows a rotating VDP1 ship over each crew's home port. Campaign travel uses VDP2 zoom into the chart and 16 offline-rendered orientations per destination. Local battles and expeditions use textured globes with live Gouraud shading.
+
+| Copper Mesa | The Gilded Vault | Suture Fen |
+| --- | --- | --- |
+| ![Dust crossing the relay](art/solstice/screens/mesa.png) | ![Shafts of light on the central inlay](art/solstice/screens/vault.png) | ![A flooded causeway](art/solstice/screens/fen.png) |
 
 VDP1 draws the carrier exterior, flight deck, escort and breaking Iris rings as real-time polygons. The 15 playable chassis are original meshes rasterized offline into indexed sprites. Each has a resting pose, ten travel keys and five attack and recovery keys. Five authored angles and VDP1 reflection cover eight headings. All 1,200 field cels use the same models as the 60 studio views. The Saturn loads the alternate strips from `TURNS.BIN` at boot, then installs 800 cels for a fleet pair in VDP1 memory before battle. The Armory can show the same field poses at double size or the four detailed 96×80 portraits.
 
-The battlefield floor is one isometric surface across and beyond both bases. The 36 sites draw from seven ecosystems: mesa desert, wind grassland, alpine rock, conifers, alien groves, alien prairie and glacier. Cut banks, channels and stands of terrain-specific vegetation or rock frame the fighting lane; each site has its own material map. Roads, watercourses, foundations and habitat footings scroll together in both axes. The three mechanical theaters still determine the berm, induction strip or shoal rules; snow is not a new movement penalty.
+Each of the 36 sites has a continuous 1024 × 256 indexed ground painting. VDP2 line scroll places it under the camera, with a matching elevation grid for actors, shadows and foundations. Daylight, sunrise, rainfall, dusk, moonlight and eclipse change the appearance of a mission. The north berm, center coils and southern shoals keep the same tactical rules in any light.
 
 Meridian tracers and Court bolts stretch a luminous ribbon from the launch point to the traveling core. Harp discharges jump through the actual affected units. Shield rims react on arrival and short attacks sweep across the contact point. The renderer uses 43 projectile, impact and debris cels, four arcs, three barrier rings, four sweeps and four trail frames. These 58 cels and their palettes occupy 8,032 bytes. Delays affect presentation only. Combat still resolves simultaneous hits on the same simulation tick.
 
-Each carrier has its own interior, exterior, orbital sky and launch sounds. **Wayline Seven** is a Meridian survey carrier: retracting deck jaws, a numbered catapult and a bridge island above twin booms. The Court's **Corona of Hours** suspends its courier inside the Votive Gate; enamel shutters part, and the ship rises through the hollow of a crowned annulus. The Choir's **Mother-of-Echoes** opens a living brood throat. Its shell carries breathing sacs, pale ribs and three trailing fronds. The three departures use native VDP1 geometry rather than film clips.
+**Wayline Seven** launches from a numbered catapult. The Court's **Corona of Hours** opens the Votive Gate, while **Mother-of-Echoes** unfolds a living brood chamber. Each carrier has its own geometry, orbital painting and launch sounds.
 
-Meridian flight control, Court navigators and Choir brood-keepers work paired stations before each jump. The corridor is a Meridian induction conduit, a Court prism gallery or a living Choir passage: VDP2 cycles a 256-color palette while VDP1 draws the banking ship. Arrival follows the hull down over the destination itself. A sliding survey rail, opening Court iris or spreading Choir ribs reveals the interface over the landed ship.
+Each destination has a two-part bridge exchange. VDP2 cycles palettes through an induction conduit, a prism gallery or a living passage as VDP1 draws the banking ship. Descent follows the ship over the actual field. A sliding survey rail, Court iris or spreading Choir ribs reveals the briefing.
 
-Copper Mesa has wind-cut benches and exposed shale; the Gilded Vault has chipped pavers on graded terraces; Suture Fen has low peat flats and raised banks. Units, contact shadows, cursor, roads and foundations follow the same elevation. Impacts dig out dusty bowls, split masonry or tear open the wet ground. Repeated hits deepen a nearby crater; heavy shots and structural collapse leave larger wounds. Up to 40 sites remain across waves and camera pans. Scars are visual: slopes don't block shots or change range, and loading a checkpoint starts with unscarred terrain.
+Copper Mesa carries dust across stepped rocks and wind farms. Beams sweep the Vault's brass inlays. Water, spores and wakes mark the channels through Suture Fen. Impacts tear craters in each surface. Up to 40 scars persist across waves and pans. Scars are cosmetic and clear on checkpoint load.
 
 Each fleet has a sentry, battery and core with a 32-pose cycle and its own wreck. The three theater landmarks and three uplinks also use 32 poses each. Only the moving part is patched into an inactive copy. The foundations stay anchored while machinery turns and shells breathe. Separate masks cover live and ruined structures facing both directions. Relay lenses change from amber to teal or red when a fleet wins the site.
 
-VDP1 marks selected pixels for the VDP2 mixer rather than trying to read the terrain back into the sprite engine. Contact shadows, ground light, landing wash and the deployment grid mix with the actual pixel beneath them. Chassis, team marks and live battle telemetry stay opaque. See Sega's [sprite data layout](https://www.infochunk.com/saturn/segahtml_en/hard/vdp2/hon/p09_10.htm) and [normal color calculation](https://www.infochunk.com/saturn/segahtml_en/hard/vdp2/hon/p12_11.htm).
+VDP1 marks translucent pixels for VDP2 to composite over the ground. Contact shadows, landing wash, the deployment grid and weather mix with the terrain. Unit colors, team marks and live battle telemetry stay opaque.
+
+![Two full formations with forty units on each side](art/solstice/screens/formation.png)
 
 The fleet seal, color and silhouette identify the commanded side. The top strip pairs core health and segmented gauges with wave and requisition counts. Team marks stay above the units. The lower console combines the selected portrait, shield and hull with a radar, order status and the active button labels. The selection brackets, ratings and candidate costs in Armory and Base Works use the same controls across the three fleets.
 
 VDP2 mixes menu glass at **30 parts interface to 2 parts scene**, including any ship or unit behind the lettering. The title, live HUD and cinematic rails do not use this blend. Open Command mid-volley and the shot, units and scenery hold their positions while you move the menu cursor; the armory view can still animate independently. Between two menus over the same scene, VDP2 displays the outgoing instruments from 8×8 cells in the bitmap’s unused right margin until the next panel is complete.
 
-See [Lantern art and QA](tools/LANTERN.md) for the model, structure and effects recipes. They use the original project codecs and generate new indexed pixels. The canyon illustration, carrier sequences, terrain and music carry over from Aurora. The cover uses locally run [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0 model). Normal builds use the checked-in media and need no generation tools or network.
+See [Solstice production and verification](tools/SOLSTICE.md) for the terrain, ships, cinematics, charts and lighting, [source art notes](art/solstice/README.md) for the paintings, and [Lantern art and QA](tools/LANTERN.md) for the combat sprites and effects. Normal builds need no art generation tools or network.
 
 Original interface and weapon sounds play on SCSP voices beneath seven stereo 44.1 kHz CD tracks.
 
@@ -144,29 +162,15 @@ For silent Windows testing, run `python tools/isolated_qa.py -Scenario tools/sce
 
 Keep the repository in `Homebrew/Projects`, the SH-COFF compiler and SGL libraries in `Homebrew/Compiler`, and Mednafen in `Homebrew/Emulators/mednafen`. Normal builds use the checked-in art and audio. The optional packing and composition scripts are under `tools`. The SGL work-area configuration originates in the local Blank SGL sample.
 
-`dev.cmd test` exercises the original campaign, economy and dense late fights, plus all nine expedition routes under fire with two lead choices, forbidden terrain, split paths, solo chorus failure, dark altar windows, hauler protection, staged kills and the earned hull/shot bonus. `dev.cmd build` checks high work RAM, packed assets, VDP1 ranges and the mixed-mode disc.
+Run `dev.cmd test` for simulation, expedition routes, native text layout and scene streaming. Run `dev.cmd build` to compile the game and check the linked memory layout, VDP1 ranges, disc files and audio tracks. `dev.cmd check` checks an existing build. Use `dev.cmd doctor` to diagnose a missing toolchain.
 
 Without the local QA harness, use `build.cmd`. From an MSVC developer prompt in `build\`, run `cl /nologo /O2 /std:c11 ..\battle.c ..\tactics.c ..\campaign.c ..\tests\logbook.c ..\tests\expedition_routes.c ..\tests\match.c /Fe:match-test.exe`, then `match-test.exe`.
 
 For the 3D geometry regression, start in the **project root**: `cl /nologo /O2 /std:c11 /Itests tests\geometry.c campaign.c /Fobuild\ /Fe:build\geometry-test.exe`, then `build\geometry-test.exe`. It reads the shipped chart fixes from `assets/route-atlas.bin`. To compare the Saturn draw list, export `build\geometry-test.exe --dump 1 0 build\court.bin` (fleet 0–2; scene 0 launch, 1 extraction), save a Mednafen state during that launch with **F5**, then run `python tools/vdp1_proof.py path\to\game.mc0 build\court.bin`.
 
-`python tools/campaign_atlas.py` bakes the three paintings and their fixes together. `python tools/atlas_proof.py prepare` writes fresh-pilot and all-clear chart tours to `build/qa/atlas`. Run both from the extracted CUE with `tools/emulator.ps1`; seed only the latter with `groundglass_tour.py seed`. `python tools/atlas_proof.py prove FRESH_RUN CLEARED_RUN MATCHING_COFF` compares each installed chart with its source, checks the selected course and reticle against its destination, and checks the return from planetfall.
-
-For the menu raster check, record `tools/scenarios/menu-glass.json` with `tools/emulator.ps1 -VideoCapture` and run `python tools/menu_glass_proof.py RUN --coff MATCHING_COFF`. It checks mixed pixels, centered captions, the outgoing tile page and both directions of the combat/Command cut. For the paused firefight check, record `tools/scenarios/menu-salvo.json` with `-SeedSave` pointing to a live combat checkpoint (the Court mirror acting fixture works). Run `python tools/menu_hold_proof.py RUN MATCHING_COFF` to check simulation time, active shots, registered sprite colors and the native paused image.
-
-For the neutral works, record `tools/scenarios/foundation-shadows.json` with `tools/emulator.ps1 -VideoCapture`. Run `python tools/neutral_proof.py RUN OUTPUT NATIVE_MOVIE` with the lossless 320×224 movie (sampling recipe in the script). It identifies the moving machinery separately from the stationary base and checks casts on the ground. For a crowded mirror, record `tools/scenarios/crowd.json` with `-VideoCapture`, then run `python tools/formation_proof.py RUN` to check both the packed bodies and their actual scanout.
-
-To check the expedition installations, use an all-expeditions-cleared pilot so the chapter dial starts at the same location. Record `tools/scenarios/neutral-objectives.json` with `-SeedSave` and `-VideoCapture`, then run `python tools/objective_motion_proof.py RUN OUTPUT NATIVE_MOVIE`. The checker follows actual moving ink for the repair mast, cargo dock, altar and root.
-
-`python tools/lantern_neutral.py` produces the complete foundation atlas from the current structures and neutral machines. Record `tools/scenarios/foundation-shadows.json` with video. Run `python tools/foundation_proof.py RUN --output REPORT.json` to check the lit bodies and their blended shadows. Use `--ruins RUN` with a separate `lantern-ruins.json` run. The `--field-only` option of `tools/watchfire_proof.py` checks both bases and their moving parts without needing title captures.
+The [Solstice guide for developers](tools/SOLSTICE.md) covers the headless controller tours, raw capture checks and asset recipes for the current release.
 
 For full-match balance, run `python tools/lantern_balance.py --aurora` to compare the current game with the local Aurora fork point. The output in `build/qa/lantern/tournaments/` covers 25 layouts, both sides and three theaters. The paired drafts and scripted player against the normal CPU are separate populations. Their results describe those scripts. Human play can differ substantially.
-
-For Planetfall, record each `python tools/planetfall_tour.py FLEET` scenario with `-VideoCapture`, using `game.coff` from that build beside `game.cue`. Store the three summaries as `flight-0-run.json` through `flight-2-run.json` in one directory. `python tools/planetfall_journey_proof.py DIRECTORY` checks actual scene order, destination preparation, continuous foreground at touchdown and nonblank scanout. `tools/planetfall_optics.py` compares the VDP1 framebuffer and VDP2 terrain with native screenshots, including intermediate colors that neither layer could produce alone.
-
-For the direct-control campaign tour, generate the scenario with `python tools/flight_tour.py all`, run it on the extracted CUE using `tools/emulator.ps1`, then run `python tools/flight_proof.py RUN` with the matching link map. The pilot sends controller input; save-state telemetry is read-only. For effects, record `tools/scenarios/ordnance.json` with an acting seed and `-VideoCapture`; `python tools/ordnance_proof.py RUN1 RUN2 RUN3` compares the installed atlas and submitted commands against the recorded scanout.
-
-`python tools/prism_proof.py TOUR --dense MIRROR --output build/qa/prism` checks the installed atlas, per-mission textured crossings, VDP2 backdrop registers and actual team and role silhouettes. To check every rival uniform, create render-only checkpoints with `qa_acting.py --mirror`, record `tools/scenarios/prism-uniforms.json` with `-VideoCapture` for each, and add `--mirrors MERIDIAN_RUN COURT_RUN CHOIR_RUN`. The proof compares the native movie with both the submitted paint and the chassis's ordinary palette; sheets contain actual game frames. The CPU counts use release SH-2 instructions, not estimates of console frame rate.
 
 ## Run a development goal
 
